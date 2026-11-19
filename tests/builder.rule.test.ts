@@ -140,6 +140,8 @@ describe("the notes saved beside a download", () => {
   it("each column: its keys, then each pick with its stage, units and dataset", () => {
     expect(aboutColumns(BASE)).toEqual([
       { col: "year", what: "the cruise's year" }, { col: "line", what: "CalCOFI line" }, { col: "station", what: "CalCOFI station number on the line" },
+      { col: "latitude", what: "mean latitude of the row's samples, decimal degrees north (the station's position)" },
+      { col: "longitude", what: "mean longitude of the row's samples, decimal degrees east" },
       { col: "pacific_sardine_larva_per_10m2_ichthyoplankton", what: "Pacific Sardine, larva, per 10 m² of sea surface; dataset swfsc_ichthyo (Ichthyoplankton)" },
       { col: "sea_temperature_bottle", what: "Sea temperature, degC; dataset calcofi_bottle (Bottle)" },
     ]);

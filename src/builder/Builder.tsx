@@ -65,7 +65,9 @@ export function Builder() {
   const [mKm, setMKm] = useState(MATCH_DEFAULT.km);
   const [mPrefer, setMPrefer] = useState<Prefer>(MATCH_DEFAULT.prefer);
   const [mDepth, setMDepth] = useState<[number, number]>(MATCH_DEPTH);
-  const [preset, setPreset] = useState<Preset>(shape0.rows ?? "year");
+  // Every sample by default (Betty 2026-11-18): the rows as measured, each with its date, cruise, line, station and position;
+  // averages are a choice. Until then the page opened on yearly averages, which carry no date or position.
+  const [preset, setPreset] = useState<Preset>(shape0.rows ?? "sample");
   const [place, setPlace] = useState<Place>(PLACE_OPTS[shape0.lens ?? "station"][0].id);
   const [time, setTime] = useState<TimeBy>("year");
   const [depthBy, setDepthBy] = useState<DepthBy>("avg");

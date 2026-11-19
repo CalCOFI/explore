@@ -126,7 +126,7 @@ describe("one row per net, the net's own columns first", () => {
   });
   it("water alone: the rows are the casts' values, by station × date × 10 m step, as before", () => {
     const r = run({ ...BASE, picks: [TEMP], depth: [0, 500] });
-    expect(Object.keys(r[0])).toEqual(["date", "cruise", "line", "station", "depth_m", T]);
+    expect(Object.keys(r[0])).toEqual(["date", "cruise", "line", "station", "latitude", "longitude", "depth_m", T]);
     // station 59: cast 12. Station 60: the mean over two casts of that date, 10 (14, 13) and 11 (15) — the aggregate rule
     expect(r.filter((x) => x.date === "2019-04-10" && x.depth_m === 0).map((x) => [x.station, x[T]])).toEqual([[59, 20], [60, 14]]);
   });
