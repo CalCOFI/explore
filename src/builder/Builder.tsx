@@ -13,6 +13,7 @@ import { EXPLORE_URL, QUERY_SELF } from "../links";
 import { SQL_CONSOLE } from "../queryurl";
 import { citationText, releaseCitation } from "../cite";
 import { boot, datasetInfo, ensure, envReg, envSrc, probe, regions, REG, urlOf, type Boot, type DatasetInfo, type ListItem } from "./data";
+import { defaults, fromLine, recommended, rowsOf, rowTag, versionWords, type Row as ListRow } from "./rows";
 import { offGridNotice, parsePicks, parseShape, startLens, unknownNotice, withoutDownload } from "./picks";
 import { aboutText, cleanupSql, matchLine, netRows, pickColumns, probeSql, tooMany, resolveSpec, ruleLines, sentence, slicesSql, tableSql, waters, MATCH_DEFAULT, MATCH_DEPTH, MATCH_MAX, STAT_WORD, type Prefer, type PickFacts, type Den, type DepthBy, type Item, type Lens, type Place, type Spec, type Stat, type TimeBy } from "./query";
 
@@ -48,6 +49,10 @@ export function Builder() {
   const [search, setSearch] = useState<{ bio: string; env: string }>({ bio: "", env: "" });
   // Betty 2026-11-13 (option A): grouped by category, each row naming its dataset; "Group by: Dataset" switches to one group per dataset
   const [groupBy, setGroupBy] = useState<"category" | "dataset">("category");
+  // option D (Betty 2026-11-18): the datasets a list leaves out (its Datasets menu; empty = every one), and the rows whose
+  // "choose" panel is open
+  const [dsOff, setDsOff] = useState<{ bio: Set<string>; env: Set<string> }>({ bio: new Set(), env: new Set() });
+  const [choose, setChoose] = useState<Set<string>>(new Set());
   // 2 · rows
   const [lens, setLens] = useState<Lens>(shape0.lens ?? "station");
   const [stations, setStations] = useState<"std" | "std,ext" | "all">(shape0.stations ?? "std");
@@ -299,31 +304,66 @@ export function Builder() {
               {(["bio", "env"] as const).map((realm) => {
                 const gs = views(realm);
                 const qy = search[realm].trim().toLowerCase();
-                const all = gs.flatMap((g) => g.items.map((it) => it.id));
-                const on = all.filter((k) => picked.has(k)).length;
+                const off = dsOff[realm];
+                // the datasets of this list, for its Datasets menu
+                const dss = [...new Set(gs.flatMap((g) => g.items.map((it) => it.dataset)))];
+                const shown = (it: ListItem) => !off.has(it.dataset);
+                const rowsIn = (g: View): ListRow[] => rowsOf(g.items.filter((it) => shown(it) && (!qy || `${it.label} ${it.sub ?? ""} ${dsName(it.dataset)} ${g.name}`.toLowerCase().includes(qy))));
+                const allRows = gs.flatMap(rowsIn);
+                const allDefault = allRows.flatMap(defaults);
+                const rowOn = (r: ListRow) => r.items.some((it) => picked.has(it.id));
+                const nOn = allRows.filter(rowOn).length;
+                const tickRow = (r: ListRow, on: boolean) => setPicked((s) => { const n = new Set(s); if (on) defaults(r).forEach((k) => n.add(k)); else r.items.forEach((it) => n.delete(it.id)); return n; });
+                const tickRows = (rs: ListRow[], on: boolean) => setPicked((s) => { const n = new Set(s); rs.forEach((r) => on ? defaults(r).forEach((k) => n.add(k)) : r.items.forEach((it) => n.delete(it.id))); return n; });
                 return (
                   <div className="list" key={realm}>
                     <div className="lh"><span className="t">{realm === "bio" ? "Species" : "Water & weather"}</span>
-                      <label><input type="checkbox" aria-label={`Select all ${realm === "bio" ? "species" : "water and weather measurements"}`} checked={!!all.length && on === all.length} ref={(el) => { if (el) el.indeterminate = on > 0 && on < all.length; }} onChange={(e) => setMany(all, e.target.checked)} />Select all</label></div>
-                    <div className="search"><Icon name="ui-search" /><input type="search" aria-label={realm === "bio" ? "Search species" : "Search measurements"} placeholder={realm === "bio" ? "Search species" : "Search measurements"} value={search[realm]} onChange={(e) => setSearch({ ...search, [realm]: e.target.value })} /></div>
+                      {/* Select all: every row shown, from every dataset shown (set Datasets first to take one dataset's) */}
+                      <label><input type="checkbox" aria-label={`Select all ${realm === "bio" ? "species" : "water and weather measurements"} shown`} checked={!!allRows.length && nOn === allRows.length} ref={(el) => { if (el) el.indeterminate = nOn > 0 && nOn < allRows.length; }} onChange={(e) => tickRows(allRows, e.target.checked)} />Select all</label></div>
+                    <div className="ltop">
+                      <div className="search"><Icon name="ui-search" /><input type="search" aria-label={realm === "bio" ? "Search species" : "Search measurements"} placeholder={realm === "bio" ? "Search species" : "Search measurements"} value={search[realm]} onChange={(e) => setSearch({ ...search, [realm]: e.target.value })} /></div>
+                      {dss.length > 1 && <details className="dsf">
+                        <summary>Datasets: {off.size ? `${dss.length - off.size} of ${dss.length}` : `all ${dss.length}`}</summary>
+                        <div className="dsf-m" role="group" aria-label="Datasets in this list">
+                          {dss.map((k) => <label key={k}><input type="checkbox" checked={!off.has(k)} onChange={(e) => setDsOff((d) => { const n = new Set(d[realm]); e.target.checked ? n.delete(k) : n.add(k); return { ...d, [realm]: n }; })} />{dsName(k)}</label>)}
+                          <label className="all"><input type="checkbox" checked={!off.size} onChange={(e) => setDsOff((d) => ({ ...d, [realm]: e.target.checked ? new Set() : new Set(dss.slice(1)) }))} />All datasets</label>
+                        </div></details>}
+                    </div>
                     <div className="scroll">
                       {!b && <div className="muted pad">Loading the list…</div>}
                       {gs.map((g) => {
-                        const its = g.items.filter((it) => !qy || `${it.label} ${it.sub ?? ""} ${dsName(it.dataset)} ${g.name}`.toLowerCase().includes(qy));
-                        if (!its.length) return null;
-                        const ks = its.map((it) => it.id), n = ks.filter((k) => picked.has(k)).length;
+                        const rows = rowsIn(g);
+                        if (!rows.length) return null;
+                        const n = rows.filter(rowOn).length;
                         const isOpen = open.has(`${realm}:${groupBy}:${g.key}`) || !!qy;
                         return (
                           <div className={`grp${isOpen ? " open" : ""}`} key={g.key}>
                             <div className="gh">
-                              <input type="checkbox" aria-label={`Select all of ${g.name}`} checked={n === ks.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < ks.length; }} onChange={(e) => setMany(ks, e.target.checked)} />
+                              <input type="checkbox" aria-label={`Select all of ${g.name}`} checked={n === rows.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < rows.length; }} onChange={(e) => tickRows(rows, e.target.checked)} />
                               <button type="button" className="gt" aria-expanded={isOpen} onClick={() => setOpen((s) => { const x = new Set(s), k = `${realm}:${groupBy}:${g.key}`; x.has(k) ? x.delete(k) : x.add(k); return x; })}>
-                                <Icon name={CATEGORY_ICON[g.icon] ?? "cat-other"} /><span className="gname">{g.name}{g.sub && <small>{g.sub}</small>}</span><span className="n">{n ? `${n} selected` : its.length}</span><Icon name="ui-down" className="chev" />
+                                <Icon name={CATEGORY_ICON[g.icon] ?? "cat-other"} /><span className="gname">{g.name}{g.sub && <small>{g.sub}</small>}</span><span className="n">{n ? `${n} selected` : rows.length}</span><Icon name="ui-down" className="chev" />
                               </button>
                             </div>
-                            {isOpen && <div className="its">{its.slice(0, qy ? 200 : 400).map((it) => (
-                              <label className="it" key={it.id}><input type="checkbox" checked={picked.has(it.id)} onChange={() => toggle(it.id)} />
-                                {it.label}{it.sub && <i>{it.sub}</i>}{it.units && <i>{it.units}</i>}{groupBy === "category" && <em title={it.dataset}>{dsName(it.dataset)}</em>}</label>))}</div>}
+                            {isOpen && <div className="its">{rows.slice(0, qy ? 200 : 400).map((r) => {
+                              const on = rowOn(r), from = fromLine(r, picked, dsName), chOpen = choose.has(r.id);
+                              return (
+                                <div className={`row1${on ? " on" : ""}`} key={r.id}>
+                                  <label className="it"><input type="checkbox" checked={on} onChange={(e) => tickRow(r, e.target.checked)} />
+                                    <span className="nm">{r.label}{r.sub && <i>{r.sub}</i>}</span>
+                                    <em>{rowTag(r, dsName)}</em></label>
+                                  {on && r.items.length > 1 && <div className="from">{from}{" · "}
+                                    <button type="button" className="lnkbtn" aria-expanded={chOpen} onClick={() => setChoose((s) => { const x = new Set(s); x.has(r.id) ? x.delete(r.id) : x.add(r.id); return x; })}>{chOpen ? "done" : "choose"}</button></div>}
+                                  {on && chOpen && <div className="choose" role="group" aria-label={`${r.label}: datasets and versions`}>
+                                    {r.items.map((it) => {
+                                      const many = r.items.filter((x) => x.dataset === it.dataset).length > 1;
+                                      const v = it.realm === "env" && many ? versionWords(it.key, it.units) ?? "Standard" : null;
+                                      return <label key={it.id}><input type="checkbox" checked={picked.has(it.id)} onChange={() => toggle(it.id)} />
+                                        <span><b>{dsName(it.dataset)}</b>{v && <> · {v}</>}{it.realm === "env" && !v && it.units && <> · {it.units}</>}{it.realm === "bio" && it.stages.length > 0 && <small> {it.stages.join(", ")}</small>}</span>
+                                        {v && recommended(r, it) && <small className="rec">recommended</small>}</label>;
+                                    })}</div>}
+                                </div>
+                              );
+                            })}</div>}
                           </div>
                         );
                       })}

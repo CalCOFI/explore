@@ -205,3 +205,28 @@ html, body { margin: 0; }
   .tb-bar .sp { display: none; }
   .tb-bar .dl { margin-left: auto; padding: 9px 14px; }
 }
+
+/* the lists, one row per species or measurement (Betty 2026-11-18, option D; src/builder/rows.ts) */
+.tb .ltop { display: flex; gap: 6px; margin: 0 12px 4px; }
+.tb .ltop .search { flex: 1; margin: 0; min-width: 0; }
+.tb .dsf { position: relative; flex: none; }
+.tb .dsf summary { list-style: none; cursor: pointer; border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; font-size: 13px; white-space: nowrap; background: var(--panel-2); }
+.tb .dsf summary::-webkit-details-marker { display: none; }
+.tb .dsf summary::after { content: " ▾"; color: var(--muted); }
+.tb .dsf-m { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 240px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 26px rgba(0,0,0,.16); }
+.tb .dsf-m label { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 13.5px; cursor: pointer; }
+.tb .dsf-m label.all { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
+.tb .row1 { border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.tb .row1:last-child { border-bottom: 0; }
+.tb .row1 label.it { white-space: normal; align-items: flex-start; padding: 6px 4px 6px 30px; }
+.tb .row1 label.it input { margin-top: 3px; }
+.tb .row1 .nm { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; }
+.tb .row1 .nm i { display: block; font-weight: 400; overflow: visible; white-space: normal; }
+.tb .row1 label.it em { flex: none; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 1px; }
+.tb .row1 .from { padding: 0 6px 6px 54px; font-size: 12.5px; color: var(--muted); }
+.tb .row1 .from .lnkbtn { font-size: 12.5px; }
+.tb .row1 .choose { margin: 0 6px 8px 54px; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); }
+.tb .row1 .choose label { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; font-size: 13px; cursor: pointer; }
+.tb .row1 .choose label input { margin-top: 2px; }
+.tb .row1 .choose small { color: var(--muted); }
+.tb .row1 .choose .rec { margin-left: auto; color: #1b7a3a; font-weight: 700; white-space: nowrap; }
