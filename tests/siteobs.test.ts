@@ -24,6 +24,7 @@ beforeAll(async () => {
       prop_sorted, volume_sampled_m3, density_per_10m2, density_per_1000m3, effort_class, hex7)`);
   for (const c of ["latitude", "longitude", "value", "std_haul_factor", "prop_sorted", "volume_sampled_m3", "density_per_10m2", "density_per_1000m3", "depth_min_m", "depth_max_m"]) db.exec(`ALTER TABLE obs ALTER ${c} TYPE DOUBLE`);
   db.exec("ALTER TABLE obs ALTER depth_bin TYPE INTEGER");
+  db.exec("ALTER TABLE obs ALTER life_stage TYPE VARCHAR"); // all NULL here, so typed INTEGER; the release column is text
   db.exec(render("slice_bio", { src: "obs", taxon: CET, net_key: "sample_key" }));
 });
 afterAll(() => db.close());
