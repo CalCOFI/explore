@@ -4,6 +4,19 @@
 
 - About: the credits link to calcofi.io's "How we use AI" page (CalCOFI.github.io#56).
 
+- **Query Builder: one row per species or measurement in "Choose what to include"** (Betty, 2026-11-18, option D). A
+  species held by two datasets, or a measurement one dataset gives in several versions (CTD oxygen: 2 sensors x 3
+  correction stages x 2 units), was one line each under the same name, with nothing to tell them apart. Now one row per
+  species (its taxon) or measurement (its name), ticked with one checkbox. Ticking it takes the species from every
+  dataset listed, and a measurement's recommended version from each dataset (the averaged, corrected reading over a single
+  sensor's or an uncorrected one); *choose* on a ticked row names every dataset and version, in words, to add or drop one.
+  The picks themselves are unchanged (one per dataset and species or version), so a link's `?pick=` still opens.
+  `src/builder/rows.ts`, `tests/builder.rows.test.ts`.
+
+- **Query Builder: rows by station, hexagon or region carry latitude and longitude.** The mean of the row's samples'
+  positions (for a station, the station's position), placed after the place and before a depth step. Every sample is the
+  default. `src/builder/query.ts`.
+
 - **Explorer: several life stages at once** (Betty, 2026-11-29, the krill dataset). The stages are ticked, all of them by
   default, and added together tow by tow. The numbered stages (furcilia F1-F7, calyptopis C1-C3) fold into their stage,
   so nothing is counted twice; the downloads keep the original stage names. `sel.stage` (the link's `stage=`) reads
