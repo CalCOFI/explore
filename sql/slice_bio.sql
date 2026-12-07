@@ -21,6 +21,16 @@
 -- NULL for datasets with no station (cufes, bird-mammal, phytoplankton). line / station stay the grid cell's here.
 -- year / quarter / cruise_month / season_year are the CRUISE's, as in slice_env.sql: the median cast month from the
 -- release's cruise table ({{cruise_src}}), the key's YYYY-MM where it lacks one, the row's own column on a bad key (explore#17).
+-- EMPTY TRANSECTS (farallon_bird-mammal only): the release's obs_bio holds a transect only when a bird or mammal was recorded on it, but its
+-- sample_root holds every transect of the Farallon Institute's transect log (effort). tow_empty adds the ones with nothing recorded, on the cruises
+-- that have records at all, so their zero counts toward the mean, the found share and the sample counts (the app had ~53% of the transects).
+-- A cruise with no record (2021: 956 transects, the provider's ERDDAP has no observations for it; the autumn 2022 cruise) gets no zeros.
+-- SHORT TRANSECTS (farallon_bird-mammal only): a transect under 1 km is left out, observed or empty — the Farallon Institute's own routine
+-- exclusion (their reply of 2026-12-01; 274 of 64,421). Longer ones stay, the 87 over 9 km too. The length is from the transect log ({{area_src}}: length_km);
+-- without the log loaded no transect is dropped.
+-- density_per_km2 (seabird and mammal transects only): count ÷ the transect's surveyed area, from the Farallon Institute transect log
+-- ({{area_src}}: gis_key, area_km2 = length_km x width_km; public/farallon_area.csv). The log's key is the last part of sample_id
+-- (farallon_bird-mammal:transect:CAC19870503F56). NULL for every other dataset and for a transect with no area.
 CREATE OR REPLACE TABLE slice AS
 WITH pos AS (
   SELECT obs_id, dataset_key, root_id, grid_key, site_key,
@@ -28,27 +38,45 @@ WITH pos AS (
          cruise_key, latitude, longitude, datetime, COALESCE(COALESCE(year(cz.date_median), {{key_year}}), year)::SMALLINT AS year, COALESCE((CASE WHEN COALESCE(cz.month_median, {{key_month}}) IN (12, 1, 2) THEN 1 WHEN COALESCE(cz.month_median, {{key_month}}) IN (3, 4, 5) THEN 2 WHEN COALESCE(cz.month_median, {{key_month}}) IN (6, 7, 8) THEN 3 WHEN COALESCE(cz.month_median, {{key_month}}) IN (9, 10, 11) THEN 4 END), quarter)::TINYINT AS quarter,
          depth_min_m, depth_max_m, depth_bin,
          taxon_key, life_stage, measurement_type, units, value, measurement_qual, qual_ok,
-         tow_type, std_haul_factor, prop_sorted, volume_sampled_m3, density_per_10m2, density_per_1000m3, effort_class, hex7,
+         tow_type, std_haul_factor, prop_sorted, volume_sampled_m3, density_per_10m2, density_per_1000m3,
+         CASE WHEN fa.area_km2 > 0 THEN o.value / fa.area_km2 END AS density_per_km2, effort_class, hex7,
          COALESCE(cz.month_median, {{key_month}})::TINYINT AS cruise_month, (CASE WHEN COALESCE(cz.month_median, {{key_month}}) = 12 THEN COALESCE(year(cz.date_median), {{key_year}}) + 1 ELSE COALESCE(year(cz.date_median), {{key_year}}) END)::SMALLINT AS season_year,
          o.{{net_key}}::VARCHAR AS sample_id
   FROM {{src}} o LEFT JOIN {{cruise_src}} cz USING (cruise_key)
-  WHERE taxon_key = {{taxon}}),
+  LEFT JOIN {{area_src}} fa ON fa.gis_key = CASE WHEN o.dataset_key = 'farallon_bird-mammal' THEN split_part(o.{{net_key}}::VARCHAR, ':', 3) END
+  WHERE taxon_key = {{taxon}} AND COALESCE(fa.length_km, 99) >= 1),
 positive_only AS (
   SELECT dataset_key FROM {{src}}
   WHERE dataset_key IN (SELECT DISTINCT dataset_key FROM pos)
   GROUP BY dataset_key HAVING count(*) FILTER (WHERE value = 0) = 0),
-tow AS (
+tow_obs AS (
   SELECT dataset_key, o.{{net_key}} AS net, any_value(root_id) AS root_id, any_value(grid_key) AS grid_key, any_value(site_key) AS site_key, any_value(cruise_key) AS cruise_key,
          any_value(latitude) AS latitude, any_value(longitude) AS longitude, any_value(datetime) AS datetime,
          any_value(COALESCE(COALESCE(year(cz.date_median), {{key_year}}), year))::SMALLINT AS year, any_value(COALESCE((CASE WHEN COALESCE(cz.month_median, {{key_month}}) IN (12, 1, 2) THEN 1 WHEN COALESCE(cz.month_median, {{key_month}}) IN (3, 4, 5) THEN 2 WHEN COALESCE(cz.month_median, {{key_month}}) IN (6, 7, 8) THEN 3 WHEN COALESCE(cz.month_median, {{key_month}}) IN (9, 10, 11) THEN 4 END), quarter))::TINYINT AS quarter, any_value(depth_min_m) AS depth_min_m,
          any_value(depth_max_m) AS depth_max_m, any_value(depth_bin) AS depth_bin, any_value(tow_type) AS tow_type,
          any_value(effort_class) AS effort_class, any_value(hex7) AS hex7,
          any_value(COALESCE(cz.month_median, {{key_month}}))::TINYINT AS cruise_month, any_value((CASE WHEN COALESCE(cz.month_median, {{key_month}}) = 12 THEN COALESCE(year(cz.date_median), {{key_year}}) + 1 ELSE COALESCE(year(cz.date_median), {{key_year}}) END))::SMALLINT AS season_year,
-         bool_or(density_per_10m2 IS NOT NULL) AS has_10m2, bool_or(density_per_1000m3 IS NOT NULL) AS has_1000m3,
+         bool_or(density_per_10m2 IS NOT NULL) AS has_10m2, bool_or(density_per_1000m3 IS NOT NULL) AS has_1000m3, bool_or(fa.area_km2 > 0) AS has_km2,
          list(DISTINCT life_stage) AS stages
   FROM {{src}} o LEFT JOIN {{cruise_src}} cz USING (cruise_key)
-  WHERE dataset_key IN (SELECT dataset_key FROM positive_only)
+  LEFT JOIN {{area_src}} fa ON fa.gis_key = CASE WHEN o.dataset_key = 'farallon_bird-mammal' THEN split_part(o.{{net_key}}::VARCHAR, ':', 3) END
+  WHERE dataset_key IN (SELECT dataset_key FROM positive_only) AND COALESCE(fa.length_km, 99) >= 1
   GROUP BY dataset_key, o.{{net_key}}),
+tow_empty AS (  -- the transects with no bird or mammal at all: in sample_root (the transect log) but with no row in obs_bio, so no tow above
+  SELECT r.dataset_key, {{root_net}} AS net, r.root_id, r.grid_key, NULL::VARCHAR AS site_key, r.cruise_key, r.latitude, r.longitude, r.datetime,
+         COALESCE(COALESCE(year(cz.date_median), {{key_year}}), year(r.datetime))::SMALLINT AS year,
+         COALESCE((CASE WHEN COALESCE(cz.month_median, {{key_month}}) IN (12, 1, 2) THEN 1 WHEN COALESCE(cz.month_median, {{key_month}}) IN (3, 4, 5) THEN 2 WHEN COALESCE(cz.month_median, {{key_month}}) IN (6, 7, 8) THEN 3 WHEN COALESCE(cz.month_median, {{key_month}}) IN (9, 10, 11) THEN 4 END),
+                  (CASE WHEN month(r.datetime) IN (12, 1, 2) THEN 1 WHEN month(r.datetime) IN (3, 4, 5) THEN 2 WHEN month(r.datetime) IN (6, 7, 8) THEN 3 WHEN month(r.datetime) IN (9, 10, 11) THEN 4 END))::TINYINT AS quarter,
+         0.0 AS depth_min_m, 0.0 AS depth_max_m, 0 AS depth_bin, NULL::VARCHAR AS tow_type, 'raw_count_no_effort' AS effort_class, {{root_hex7}} AS hex7,
+         COALESCE(cz.month_median, {{key_month}})::TINYINT AS cruise_month, (CASE WHEN COALESCE(cz.month_median, {{key_month}}) = 12 THEN COALESCE(year(cz.date_median), {{key_year}}) + 1 ELSE COALESCE(year(cz.date_median), {{key_year}}) END)::SMALLINT AS season_year,
+         FALSE AS has_10m2, FALSE AS has_1000m3, COALESCE(fa.area_km2 > 0, FALSE) AS has_km2, CAST([] AS VARCHAR[]) AS stages
+  FROM {{root_src}} r LEFT JOIN {{cruise_src}} cz USING (cruise_key)
+  LEFT JOIN {{area_src}} fa ON fa.gis_key = split_part(r.root_sample_key, ':', 3)
+  WHERE r.dataset_key = 'farallon_bird-mammal' AND r.dataset_key IN (SELECT dataset_key FROM positive_only)
+    AND COALESCE(fa.length_km, 99) >= 1
+    AND r.cruise_key IN (SELECT DISTINCT cruise_key FROM {{src}} WHERE dataset_key = 'farallon_bird-mammal')  -- a cruise whose birds were never loaded (2021, late 2022) is no-data, not a run of zeros
+    AND NOT EXISTS (SELECT 1 FROM tow_obs x WHERE x.dataset_key = r.dataset_key AND x.root_id = r.root_id)),
+tow AS (SELECT * FROM tow_obs UNION ALL BY NAME SELECT * FROM tow_empty),
 stage AS (
   SELECT dataset_key, life_stage, any_value(measurement_type) AS measurement_type, any_value(units) AS units
   FROM pos GROUP BY dataset_key, life_stage)
@@ -60,7 +88,7 @@ SELECT NULL AS obs_id, t.dataset_key, t.root_id, t.grid_key, t.site_key,
        {{taxon}} AS taxon_key, s.life_stage, s.measurement_type, s.units, 0.0 AS value, NULL AS measurement_qual, TRUE AS qual_ok,
        t.tow_type, NULL AS std_haul_factor, NULL AS prop_sorted, NULL AS volume_sampled_m3,
        CASE WHEN t.has_10m2 THEN 0.0 END AS density_per_10m2, CASE WHEN t.has_1000m3 THEN 0.0 END AS density_per_1000m3,
-       t.effort_class, t.hex7,
+       CASE WHEN t.has_km2 THEN 0.0 END AS density_per_km2, t.effort_class, t.hex7,
        t.cruise_month, t.season_year, t.net::VARCHAR AS sample_id
 FROM tow t JOIN stage s USING (dataset_key)
 WHERE (s.life_stage IS NULL OR list_contains(t.stages, s.life_stage))

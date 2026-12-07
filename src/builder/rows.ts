@@ -10,7 +10,7 @@
 import { repScore } from "../names";
 import type { ListItem } from "./data";
 
-export interface Row { id: string; label: string; sub: string | null; items: ListItem[] }
+export interface Row { id: string; label: string; sci?: boolean; sub: string | null; items: ListItem[] }
 
 /** the rows of one list: a species is its taxon (one per dataset that holds it), a measurement its name */
 export function rowsOf(items: ListItem[]): Row[] {
@@ -18,7 +18,7 @@ export function rowsOf(items: ListItem[]): Row[] {
   for (const it of items) {
     const k = it.realm === "bio" ? `bio:${it.key}` : `env:${it.label.toLowerCase()}`;
     let r = m.get(k);
-    if (!r) m.set(k, (r = { id: k, label: it.label, sub: it.sub, items: [] }));
+    if (!r) m.set(k, (r = { id: k, label: it.label, ...(it.sci ? { sci: true } : {}), sub: it.sub, items: [] }));
     r.items.push(it);
   }
   return [...m.values()];

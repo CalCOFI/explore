@@ -18,11 +18,15 @@ export interface PickerItem {
   sub?: string;                     // organism: scientific name · variable: units · cruise: dates + stations
   right?: string;                   // shown at the right end of the label line (a cruise's ship)
   subItalic?: boolean;
+  sci?: boolean;                    // the label itself is a scientific name shown in italics (names.ts SCIENTIFIC_ONLY_DATASETS)
   n: number;                        // the bar (observations; stations for a section's cruises)
+  order?: number;                   // a fixed place in the list, ahead of the rest of its group (pooled phytoplankton)
+  heading?: string;                 // a subheader over this row and the pinned ones after it that share it
   year?: number | null;             // "most recent" sort key
   datasets?: string[];              // colour dots
   dsN?: Record<string, number>;     // observations per dataset (the "Also in" counts)
-  inDs?: string;                    // the lean picker's By-dataset tab: the dataset this copy of the row is listed under
+  inDs?: string;                    // the lean picker: the dataset this copy of the row is listed under (By dataset; a method category)
+  alsoIn?: { category: string; dataset: string }[]; // method categories (eDNA) that list this row besides its own
   groups?: Record<string, string>;  // group key -> value (category · dataset · class)
   search?: string;                  // extra searchable text
   family?: string | null;           // a second home in the Browse tree, beside its category: "Derived (hydrographic)" (castgrain.ts)
@@ -30,6 +34,7 @@ export interface PickerItem {
   badgeWarn?: boolean;              // the word is a caution, in the brand's warn colour: "preliminary" on a cruise (stage.ts)
   tip?: string;                     // the hover: a derived variable's definition, from the registry
   unnamed?: boolean;                // a bare dataset-local code with no name in the source: listed after the named ones
+  noCount?: boolean;                // `n` only places the row: no count is shown (the phytoplankton group totals)
   desc?: string;                    // the registry's description, shown under the name in the lean What picker
   variants?: { key: string; datasets: string[] }[];  // a folded row's measurement keys by dataset (one per distinct dataset set) — the station app's "choose a dataset"
   alt?: string[];                   // other measurement keys folded into this row (sensor / correction / unit variants; names.ts)
@@ -205,7 +210,7 @@ export function Picker(p: {
       <button ref={btn} id={`${p.id}-btn`} type="button" className={chip ? `sc${open ? " open" : ""}` : "picker-btn"} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)} title={selected ? (selected.tip ?? `${selected.label}${selected.sub ? ` — ${selected.sub}` : ""}`) : p.value}>
         {selected?.datasets?.length ? <span className="dots">{selected.datasets.map(dot)}</span> : null}
         {chip ? <span className="sc-val">{selected?.label ?? (p.loading ?? p.value)}</span>
-          : <span className="picker-val">{selected?.label ?? (p.loading ?? p.value)}{(selected?.sub || selected?.badge) && <small className={selected.subItalic ? "i" : ""}>{selected.badge && <i className={`badge${selected.badgeWarn ? " warn" : ""}`}>{selected.badge}</i>}{selected.sub}</small>}</span>}
+          : <span className="picker-val"><span className={selected?.sci ? "sci" : undefined}>{selected?.label ?? (p.loading ?? p.value)}</span>{(selected?.sub || selected?.badge) && <small className={selected.subItalic ? "i" : ""}>{selected.badge && <i className={`badge${selected.badgeWarn ? " warn" : ""}`}>{selected.badge}</i>}{selected.sub}</small>}</span>}
         <Icon name="ui-down" className={chip ? "car" : undefined} />
       </button>
       {open && <div ref={pop} onMouseLeave={() => p.onHover?.(null)} className={`picker-pop${p.plain ? " plain" : ""}`} role="dialog" aria-label={p.label} style={p.sheet || anchored ? undefined : box ?? { visibility: "hidden" }}>
@@ -258,7 +263,7 @@ export function Picker(p: {
               </div>
               {on && <ul role="group">{shown.map((it) => <li key={it.key} role="treeitem" className={`browse-item${it.key === p.value ? " sel" : ""}`} onClick={() => choose(it)} title={it.tip} data-key={it.key}>
                 <span className="dots">{(it.datasets ?? []).map(dot)}</span>
-                <span className="lab">{it.right ? <span className="lab-line"><span>{it.label}</span><span className="lab-rt">{it.right}</span></span> : it.label}{(it.sub || it.badge) && <small className={it.subItalic ? "i" : ""}>{it.badge && <i className={`badge${it.badgeWarn ? " warn" : ""}`}>{it.badge}</i>}{it.sub}</small>}</span>
+                <span className="lab">{it.right ? <span className="lab-line"><span className={it.sci ? "sci" : undefined}>{it.label}</span><span className="lab-rt">{it.right}</span></span> : <span className={it.sci ? "sci" : undefined}>{it.label}</span>}{(it.sub || it.badge) && <small className={it.subItalic ? "i" : ""}>{it.badge && <i className={`badge${it.badgeWarn ? " warn" : ""}`}>{it.badge}</i>}{it.sub}</small>}</span>
                 <span className="hint span">{span(it.year0, it.year)}</span>
                 <span className="cnt" title={`${fmtN(it.n)} ${p.countLabel ?? "observations"}`}><span className="bar" style={{ width: `${Math.max(1, Math.round(44 * Math.log10(it.n + 1) / Math.log10(maxN + 1)))}px` }} /><span>{fmtN(it.n)}</span></span>
               </li>)}
@@ -276,7 +281,7 @@ export function Picker(p: {
                 <li key={it.key} id={`${p.id}-opt-${i}`} data-i={i} role="option" aria-selected={on} className={`${i === active ? "active" : ""}${on ? " sel" : ""}`} title={it.tip}
                   onMouseMove={() => { if (i !== active) setActive(i); }} onMouseEnter={() => p.onHover?.(it.key)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(it)}>
                   <span className="dots">{(it.datasets ?? []).map(dot)}</span>
-                  <span className="lab">{it.right ? <span className="lab-line"><span>{it.label}</span><span className="lab-rt">{it.right}</span></span> : it.label}{(it.sub || it.badge) && <small className={it.subItalic ? "i" : ""}>{it.badge && <i className={`badge${it.badgeWarn ? " warn" : ""}`}>{it.badge}</i>}{it.sub}</small>}</span>
+                  <span className="lab">{it.right ? <span className="lab-line"><span className={it.sci ? "sci" : undefined}>{it.label}</span><span className="lab-rt">{it.right}</span></span> : <span className={it.sci ? "sci" : undefined}>{it.label}</span>}{(it.sub || it.badge) && <small className={it.subItalic ? "i" : ""}>{it.badge && <i className={`badge${it.badgeWarn ? " warn" : ""}`}>{it.badge}</i>}{it.sub}</small>}</span>
                   <span className="cnt" title={`${fmtN(it.n)} ${p.countLabel ?? "observations"}`}><span className="bar" style={{ width: `${Math.max(1, Math.round(44 * Math.log10(it.n + 1) / Math.log10(maxN + 1)))}px` }} /><span>{fmtN(it.n)}</span></span>
                 </li>); })}
             </ul>

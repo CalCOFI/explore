@@ -9,7 +9,8 @@ import { Menu, type MenuItem } from "./ui";
 import { LENSES, LENS_ICON, type Lens } from "./state";
 import { shownName } from "./spatial_registry";
 import { lineStationId } from "./area";
-import { compactN, countTip, loadSort, saveSort, sortItems, SUGGESTED_TIP, WHAT_SORTS, type WhatSort } from "./pickersort";
+import { compactN, countTip, listings, loadSort, saveSort, sortItems, SUGGESTED_TIP, underHeads, WHAT_SORTS, type WhatSort } from "./pickersort";
+import { DATASET_HEADS, DATASET_SUBS, headFor, LIST_HEADS, SIO_DS, SPLIT_ICON, splitCategory } from "./categories";
 
 // ── the view picker ────────────────────────────────────────────────────────────────────────────────────────
 // plain names for the six lenses (the lens ids and the state they set are unchanged), each with its lens glyph, so a
@@ -36,7 +37,7 @@ function Glyph(p: { l: Lens }) {
 /** step 4, "View as": the six views as one compact row of little pictures (the chosen one outlined, its name beside the heading),
  *  plus "? Guide", which opens the same views as questions. Replaces the old rail on the map's right edge. */
 const VA_SHORT: Record<Lens, string> = { station: "Stations", hex: "Hexagon", contour: "Contour", cruise: "Cruise", region: "Region", section: "Section" };
-export function ViewAs(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Lens | null; bio?: boolean }) {
+export function ViewAs(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Lens | null; bio?: boolean; only?: Lens[]; note?: string }) {
   const [guide, setGuide] = useState<{ top: number; left: number; max: number; w: number } | null>(null);
   // hovering a picture shows its own row of the "Which view?" list beside the panel, while the pointer stays on it
   const [peek, setPeek] = useState<{ l: Lens; top: number; left: number; w: number } | null>(null);
@@ -65,15 +66,16 @@ export function ViewAs(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Lens 
   return (
     <section className="group step viewas" data-tour="lens">
       <h4 className="group-title">View as <span className="va-name">· {RAIL_NAME[p.lens]}</span>
-        <button type="button" className="va-gd" onClick={(e) => (guide ? setGuide(null) : openGuide(e.currentTarget))} aria-expanded={!!guide}>Which view?</button></h4>
+        {!p.only && <button type="button" className="va-gd" onClick={(e) => (guide ? setGuide(null) : openGuide(e.currentTarget))} aria-expanded={!!guide}>Which view?</button>}</h4>
       <div className="va-grid" role="group" aria-label="Map view">
-        {LENSES.map((l) => (
+        {(p.only ?? LENSES).map((l) => (
           <button key={l} type="button" className={`va-tile${l === p.lens ? " on" : ""}${l === p.nudge && l !== p.lens ? " nudge" : ""}`} aria-pressed={l === p.lens} aria-label={RAIL_NAME[l]} onClick={() => l !== p.lens && p.onLens(l)}
-            onMouseEnter={(e) => !guide && peekAt(l, e.currentTarget)} onMouseLeave={() => setPeek(null)} onFocus={(e) => !guide && peekAt(l, e.currentTarget)} onBlur={() => setPeek(null)}>
+            onMouseEnter={(e) => !guide && !p.only && peekAt(l, e.currentTarget)} onMouseLeave={() => setPeek(null)} onFocus={(e) => !guide && !p.only && peekAt(l, e.currentTarget)} onBlur={() => setPeek(null)}>
             <Glyph l={l} />
             <span className="va-lab">{VA_SHORT[l]}</span>
           </button>))}
       </div>
+      {p.note && <div className="hint">{p.note}</div>}
       {peek && !guide && <div className="vr-guide vr-peek" aria-hidden="true" style={{ top: peek.top, left: peek.left, width: peek.w }}>
         <div className={`vm-row${peek.l === p.lens ? " on" : ""}`}>
           <span className="vm-pic"><Glyph l={peek.l} /><i>{RAIL_NAME[peek.l]}</i></span>
@@ -93,7 +95,7 @@ export function ViewAs(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Lens 
 
 /** the header's view picker: the chosen view (picture, name, chevron) with its question beside it; click it for the list of all six
  *  views, each with its picture and question. Replaces the row of tabs. */
-export function ViewMenu(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Lens | null; leftAt?: number; bio?: boolean }) {
+export function ViewMenu(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Lens | null; leftAt?: number; bio?: boolean; only?: Lens[]; note?: string }) {
   const [open, setOpen] = useState(false);
   const [x, setX] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -122,13 +124,14 @@ export function ViewMenu(p: { lens: Lens; onLens: (l: Lens) => void; nudge?: Len
         {RAIL_NAME[p.lens]}
         <Icon name={open ? "ui-up" : "ui-down"} size="0.95em" />
       </button>
-      <div className="vm-q" title={guideOf(p.lens, p.bio).a}><b>{guideOf(p.lens, p.bio).q}</b><span>{guideOf(p.lens, p.bio).a}</span></div>
+      {p.note ? <div className="vm-q" title={p.note}><span>{p.note}</span></div>
+        : <div className="vm-q" title={guideOf(p.lens, p.bio).a}><b>{guideOf(p.lens, p.bio).q}</b><span>{guideOf(p.lens, p.bio).a}</span></div>}
       {open && <div className="vm-list" data-tour="viewlist" role="group" aria-label="Map view" style={x != null ? { left: x } : undefined}>
         <div className="vm-hd">WHAT DO YOU WANT TO DO?</div>
-        {LENSES.map((l) => (
+        {(p.only ?? LENSES).map((l) => (
           <button key={l} type="button" className={`vm-row${l === p.lens ? " on" : ""}`} aria-pressed={l === p.lens} onClick={() => { if (l !== p.lens) p.onLens(l); setOpen(false); }}>
             <span className="vm-pic"><Glyph l={l} /><i>{RAIL_NAME[l]}</i></span>
-            <span className="vm-tx"><b>{guideOf(l, p.bio).q}</b><span>{guideOf(l, p.bio).a}</span></span>
+            <span className="vm-tx">{p.note ? <span>{p.note}</span> : <><b>{guideOf(l, p.bio).q}</b><span>{guideOf(l, p.bio).a}</span></>}</span>
           </button>))}
       </div>}
     </div>);
@@ -250,7 +253,7 @@ export interface QueryLink { href: string; title: string }
 export function QueryLinkRow(p: { query: QueryLink }) {
   return <a className="dl-query" href={p.query.href} title={p.query.title} data-query-link><Icon name="ui-data" size="0.95rem" /><span>Build a table across datasets</span><b>Query Builder<Icon name="ui-right" size="0.8rem" /></b></a>;
 }
-export function DownloadBar(p: { count: ReactNode; sub?: ReactNode; busy: string | null; disabled: boolean; onCsv: () => void; onZip: () => void; onCopy: (k: "sql" | "r" | "py") => void; onCite: () => void; onLink: () => void; onReset?: () => void; zerosOpt?: { checked: boolean; onChange: (b: boolean) => void } | null; more?: DownloadMore; query?: QueryLink | null }) {
+export function DownloadBar(p: { count: ReactNode; countInfo?: string; sub?: ReactNode; busy: string | null; disabled: boolean; onCsv: () => void; onZip: () => void; onCopy: (k: "sql" | "r" | "py") => void; onCite: () => void; onLink: () => void; onReset?: () => void; onPreview?: () => void; previewOn?: boolean; more?: DownloadMore; query?: QueryLink | null; code?: boolean; tips?: { csv: string; zip: string } }) {
   const m = p.more;
   const moreItems: MenuItem[] = [
     ...(m ? [
@@ -260,25 +263,27 @@ export function DownloadBar(p: { count: ReactNode; sub?: ReactNode; busy: string
       { label: "Copy the citation", icon: "ui-cite" as IconName, hint: "plain text, every dataset in view", onSelect: () => m.cite("text") },
       { label: "Copy BibTeX", icon: "ui-code" as IconName, hint: "one @misc per dataset", onSelect: () => m.cite("bibtex") },
     ] : []),
-    { label: "Copy SQL", icon: "ui-code", hint: "the query this view ran", onSelect: () => p.onCopy("sql") },
-    { label: "Copy R code", icon: "ui-code", onSelect: () => p.onCopy("r") },
-    { label: "Copy Python code", icon: "ui-code", onSelect: () => p.onCopy("py") },
+    ...(p.code === false ? [] : [
+      { label: "Copy SQL", icon: "ui-code" as IconName, hint: "the query this view ran", onSelect: () => p.onCopy("sql") },
+      { label: "Copy R code", icon: "ui-code" as IconName, onSelect: () => p.onCopy("r") },
+      { label: "Copy Python code", icon: "ui-code" as IconName, onSelect: () => p.onCopy("py") },
+    ]),
     ...(m ? [{ label: m.timingOn ? "Hide SQL & timing" : "Show SQL & timing", icon: "ui-sql" as IconName, hint: "the queries and how long they took", onSelect: m.timing, selected: m.timingOn }] : []),
   ];
   return (
     <div className="dl-foot" data-tour="share">
-      <div className="dl-count"><b>{p.count}</b></div>
+      <div className="dl-count"><b>{p.count}</b>{p.countInfo && <span className="info" tabIndex={0} role="img" aria-label={p.countInfo} data-tip={p.countInfo}><Icon name="ui-about" size="0.95rem" /></span>}</div>
       {p.sub && <div className="dl-sub">{p.sub}</div>}
       <div className="dl-split">
-        <button type="button" className="dl-main" disabled={p.disabled || !!p.busy} onClick={p.onCsv} title="the data behind this view: every observation, with your filters applied, as one CSV">
+        {p.onPreview && <button type="button" className="dl-preview" aria-pressed={!!p.previewOn} aria-label="Preview data" title="Preview data" onClick={p.onPreview}><Icon name="ui-preview" size="1.15rem" /></button>}
+        <button type="button" className="dl-main" disabled={p.disabled || !!p.busy} onClick={p.onCsv} title={p.tips?.csv ?? "the data behind this view: every observation, with your filters applied, as one CSV"}>
           <Icon name="ui-download" />{p.busy ?? "Download CSV"}</button>
-        <button type="button" className="dl-zip" disabled={p.disabled || !!p.busy} onClick={p.onZip} title="everything as a package: the data, the numbers shown, the citation, and the exact SQL, R and Python"><Icon name="ui-download" size="0.9rem" />Zip</button>
+        <button type="button" className="dl-zip" disabled={p.disabled || !!p.busy} onClick={p.onZip} title={p.tips?.zip ?? "everything as a package: the data, the numbers shown, the citation, and the exact SQL, R and Python"}><Icon name="ui-download" size="0.9rem" />Zip</button>
       </div>
-      {p.zerosOpt && <label className="dl-zeros" title="a sampled tow with no catch is a row with a value of 0 and no observation ID — most rows of a common species"><input type="checkbox" checked={p.zerosOpt.checked} onChange={(e) => p.zerosOpt!.onChange(e.target.checked)} />Include tows with no catch</label>}
       <div className="dl-tools">
         <button type="button" className="dl-tool" onClick={p.onCite} title="the sources and citations for this view"><Icon name="ui-cite" size="0.95rem" />How to cite</button>
         <button type="button" className="dl-tool" onClick={p.onLink} title="copy a link that reopens this exact view"><Icon name="ui-link" size="0.95rem" />Copy link</button>
-        <Menu className="dl-tool-menu dl-more" icon="ui-more" label="More" align="right" title="the picture of the view, the numbers shown, the citation as text or BibTeX, the code, and the SQL & timing" items={moreItems} />
+        {moreItems.length > 0 && <Menu className="dl-tool-menu dl-more" icon="ui-more" label="More" align="right" title="the picture of the view, the numbers shown, the citation as text or BibTeX, the code, and the SQL & timing" items={moreItems} />}
         {p.onReset && <button type="button" className="dl-tool" onClick={p.onReset} title="back to the defaults: Stations, all years, all seasons, all depths, everywhere — keeps your pick">Reset all</button>}
       </div>
       {p.query && <QueryLinkRow query={p.query} />}
@@ -319,7 +324,7 @@ const CAP = 60;
 type Kind = "life" | "water";
 // the order people reach for: temperature, oxygen, carbon, chlorophyll first; then the life: fish and zooplankton, mammals, krill, mesopelagic fish, phytoplankton (Betty 2026-11-10)
 const ORDER = ["Water properties", "Nutrients and chemistry", "Carbonate chemistry", "Chlorophyll", "Weather and sea state",
-  "Fish eggs and larvae", "Zooplankton", "Seabirds and mammals", "Krill", "Mesopelagic fish", "Phytoplankton", "Picoplankton and bacteria", "Genomics and eDNA"];
+  "Fish eggs and larvae", "Zooplankton", "Seabirds", "Marine mammals", "Seabirds and mammals", "Krill", "Mesopelagic fish", "Phytoplankton", "Picoplankton and bacteria", "Genomics and eDNA"];
 // inside a category: the measurements everyone knows first (temperature, salinity, oxygen …), then the rest by how much data
 // there is, derived ones after the measured ones — not A–Z
 const KNOWN = ["temperature", "salinity", "oxygen", "chlorophyll", "nitrate", "phosphate", "silicate", "nitrite", "ammon", "ph", "alkalinity", "inorganic carbon", "density", "productivity", "fluorescence", "pressure"];
@@ -365,7 +370,7 @@ const topicOf = (it: PickerItem) => { const t = `${it.label} ${it.desc ?? ""} ${
 const orderOf = (name: string) => { const i = ORDER.findIndex((o) => o.toLowerCase() === name.toLowerCase()); return i < 0 ? 99 : i; };
 /** "Suggested", the picker's own order inside a category: named before unnamed codes, headline before secondary versions,
  *  the well-known measurements first, measured before derived, then most observations, then the name */
-const suggestedCmp = (a: PickerItem, b: PickerItem) => Number(!!a.unnamed) - Number(!!b.unnamed) || secondary(a) - secondary(b) || famousness(a) - famousness(b) || Number(!!a.badge) - Number(!!b.badge) || b.n - a.n || sortKey(a.label).localeCompare(sortKey(b.label), undefined, { numeric: true }) || a.key.localeCompare(b.key);
+const suggestedCmp = (a: PickerItem, b: PickerItem) => (a.order ?? 99) - (b.order ?? 99) || Number(!!a.unnamed) - Number(!!b.unnamed) || secondary(a) - secondary(b) || famousness(a) - famousness(b) || Number(!!a.badge) - Number(!!b.badge) || b.n - a.n || sortKey(a.label).localeCompare(sortKey(b.label), undefined, { numeric: true }) || a.key.localeCompare(b.key);
 /** the number a row shows: listed under one dataset (By dataset), that dataset's observations; else all of them */
 const rowCount = (it: PickerItem) => (it.inDs && it.dsN?.[it.inDs] != null ? it.dsN[it.inDs] : it.n);
 
@@ -389,14 +394,18 @@ export function WhatPicker(p: {
   const catOf = (it: PickerItem) => it.groups?.category ?? "Other";
   // By category: one group per row. By dataset: a row made in several datasets is listed under EACH of them (Betty
   // 2026-11-10 — "Sea Temperature" under the bottle AND the CTD dataset), tagged with that dataset so a click picks it directly
-  const groupsOf = (it: PickerItem) => (tab === "category" ? [catOf(it)] : it.datasets?.length ? it.datasets : ["—"]);
+  // A method category (eDNA) also lists every species its datasets record, as that dataset's row (listings, pickersort.ts)
+  const groupsOf = (it: PickerItem): { g: string; ds?: string }[] => (tab === "category" ? listings(it.alsoIn, catOf(it)).map((l) => ({ g: l.category, ds: l.dataset }))
+    : it.datasets?.length ? it.datasets.map((d) => ({ g: d, ds: d })) : [{ g: "—" }]);
   const isSel = (it: PickerItem) => it.key === p.value || !!it.alt?.includes(p.value);
   const sections = useMemo(() => {
-    const m = new Map<string, { id: string; kind: Kind; name: string; cat: string; items: PickerItem[] }>();
-    for (const it of p.items) for (const g of groupsOf(it)) {
-      const k = kindOf(it), id = `${k}|${g}`;
-      const e = m.get(id) ?? { id, kind: k, name: tab === "category" ? plainCat(g) : dsName(g), cat: g, items: [] };
-      e.items.push(tab === "dataset" && g !== "—" ? { ...it, inDs: g } : it); m.set(id, e);
+    const m = new Map<string, { id: string; kind: Kind; name: string; cat: string; icon?: IconName; items: PickerItem[] }>();
+    for (const it of p.items) for (const { g, ds } of groupsOf(it)) {
+      const split = tab === "category" ? splitCategory(g, it.groups?.class ?? "", it.label) : undefined;
+      const k = kindOf(it), id = `${k}|${split ?? g}`;
+      const e = m.get(id) ?? { id, kind: k, name: tab === "category" ? plainCat(split ?? g) : dsName(g), cat: g, icon: split ? SPLIT_ICON[split] : undefined, items: [] };
+      // the copy carries its dataset's count, so Suggested orders a method category by what the rows show
+      e.items.push(ds ? { ...it, inDs: ds, ...(tab === "category" ? { n: it.dsN?.[ds] ?? it.n } : {}), ...DATASET_SUBS[ds]?.(it.groups?.class ?? "") } : it); m.set(id, e);
     }
     const by = (kind: Kind) => [...m.values()].filter((e) => e.kind === kind)
       .sort((a, b) => (tab === "category" ? orderOf(a.name) - orderOf(b.name) || p.rank(a.cat) - p.rank(b.cat) : 0) || a.name.localeCompare(b.name))
@@ -410,7 +419,7 @@ export function WhatPicker(p: {
     const lead = (it: PickerItem) => (norm(it.label).startsWith(toks[0]) ? 0 : 1);
     // Suggested, for a search: the names that start with the first word first (then as inside a category)
     const hits = p.items.filter((it) => toks.every((t) => { const h = hay(it); return h.includes(t) || h.includes(stem(t)); }));
-    return sortItems(hits, sortBy, (a, b) => Number(!!a.unnamed) - Number(!!b.unnamed) || lead(a) - lead(b) || secondary(a) - secondary(b) || b.n - a.n || a.label.localeCompare(b.label));
+    return sortItems(hits, sortBy, (a, b) => Number(!!a.unnamed) - Number(!!b.unnamed) || lead(a) - lead(b) || secondary(a) - secondary(b) || (a.order ?? 99) - (b.order ?? 99) || b.n - a.n || a.label.localeCompare(b.label));
   }, [p.items, q, sortBy]);
   // a measurement made in several datasets (bottle, CTD …) is never picked for you: the row opens in place and you choose the dataset
   const choicesOf = (it: PickerItem) => {
@@ -420,36 +429,49 @@ export function WhatPicker(p: {
     for (const v of it.variants?.length ? it.variants : [{ key: it.key, datasets: it.datasets ?? [] }]) for (const d of v.datasets) if (!seen.has(d)) { seen.add(d); out.push({ key: v.key, ds: d }); }
     return out.length > 1 ? out : null;
   };
-  // the row's observations, short ("1.2 M"), right-aligned on its second line; the hover and screen readers get the exact number
+  // the row's observations, short ("1.2k obs"), right-aligned on its first line; the hover and screen readers get the exact number
   const count = (it: PickerItem) => {
     const n = rowCount(it), one = it.inDs && it.dsN?.[it.inDs] != null, k = it.datasets?.length ?? 0;
     const where = one ? `in ${dsName(it.inDs!)}` : k > 1 ? `across ${k} datasets` : k === 1 ? `in ${dsName(it.datasets![0])}` : "";
     const tip = countTip(n, p.isOrganism(it.key) ? "observations (all life stages)" : "observations", where);
-    return <span className="wp-n" role="img" aria-label={tip} title={tip}>{compactN(n)}</span>;
+    return <span className="wp-n" role="img" aria-label={tip} title={tip}>{compactN(n)} obs</span>;
   };
-  const line2 = (it: PickerItem, second: string | undefined) => <span className="wp-l2">{second ? <small className={it.subItalic ? "i" : ""}>{second}</small> : <span className="wp-l2-gap" />}{count(it)}</span>;
-  const itemBtn = (it: PickerItem, tag?: string) => {
-    const second = p.isOrganism(it.key) ? it.sub : it.desc ?? it.sub;
+  // quiet = the count is already on the first line, so the second line does not repeat it
+  const line2 = (it: PickerItem, second: string | undefined, quiet = false, extra?: ReactNode) => <span className="wp-l2">{second ? <small className={it.subItalic ? "i" : ""}>{second}</small> : <span className="wp-l2-gap" />}{extra}{it.noCount || quiet ? null : count(it)}</span>;
+  const headOf = (it: PickerItem, list?: string) => {
+    // a row the dedicated whale survey records sits under its header (its own copy, or a combined row), not under "incidental"
+    if (it.datasets?.includes(SIO_DS) && (!it.inDs || it.inDs === SIO_DS)) return DATASET_HEADS[SIO_DS];
+    const lh = list ? LIST_HEADS[list] : undefined;
+    if (lh && it.datasets?.includes(lh.dataset)) return lh.head;
+    return it.inDs ? DATASET_HEADS[it.inDs] : headFor(it.datasets ?? [], catOf(it));
+  };
+  // a long header wraps only after the "·", never inside one of its two halves
+  const unbroken = (head: string) => head.split(" · ").map((x) => x.replace(/ /g, "\u00a0")).join("\u00a0· ");
+  // the split list a row is in under By category ("Marine Mammals"), for headers that belong to that list
+  const listOf = (it: PickerItem) => (tab === "category" ? splitCategory(catOf(it), it.groups?.class ?? "", it.label) : undefined);
+  const itemBtn = (it: PickerItem, tag?: string, inSearch?: boolean) => {
+    const first = p.isOrganism(it.key) ? it.sub : it.desc ?? it.sub;
+    // search results have no headers, so the row says it itself
+    const head = inSearch ? headOf(it, listOf(it)) : undefined;
+    const second = head ? [first, head].filter(Boolean).join(" · ") : first;
     // listed under one dataset (By dataset): no chooser — the click opens this row's data from THAT dataset
     if (it.inDs) {
       const v = it.variants?.find((x) => x.datasets.includes(it.inDs!));
-      const n = it.datasets?.length ?? 0;
       return <button key={it.key} type="button" className={`wp-item${isSel(it) ? " on" : ""}`} onClick={() => p.onPick(v?.key ?? it.key, it.inDs)} title={it.tip ?? it.desc}>
-        <span className="wp-name">{it.label}{it.badge && <i className="badge">{it.badge}</i>}</span>{tag && <em>{tag}</em>}
-        {n > 1 && <em className="wp-nds">also in {n - 1} other{n > 2 ? "s" : ""}</em>}
-        {line2(it, second)}</button>;
+        <span className={`wp-name${it.sci ? " sci" : ""}`}>{it.label}{it.badge && <i className="badge">{it.badge}</i>}</span>{tag && <em>{tag}</em>}
+        {!it.noCount && count(it)}{line2(it, second, true)}</button>;
     }
     const ch = choicesOf(it), isOpen = !!ch && ex === it.key;
     // a click on the row just opens it — the app picks the dataset (Betty 2026-11-10: step 1 asks one thing). The quiet
     // "N datasets" beside it is its own button, for whoever wants a particular one
     const btn = <button key={it.key} type="button" className={`wp-item${isSel(it) ? " on" : ""}${ch ? " multi" : ""}`}
       onClick={() => p.onPick(it.key)} title={it.tip ?? it.desc}>
-      <span className="wp-name">{it.label}{it.badge && <i className="badge">{it.badge}</i>}</span>{tag && <em>{tag}</em>}
-      {line2(it, second)}</button>;
+      <span className={`wp-name${it.sci ? " sci" : ""}`}>{it.label}{it.badge && <i className="badge">{it.badge}</i>}</span>{tag && <em>{tag}</em>}
+      {!ch && !it.noCount && count(it)}{line2(it, second, !ch)}</button>;
     if (!ch) return btn;
-    return <div key={it.key} className="wp-itemwrap">{btn}
+    return <div key={it.key} className="wp-itemwrap"><div className="wp-itemrow">{btn}
       <button type="button" className="wp-nds-btn" aria-expanded={isOpen} onClick={() => setEx(isOpen ? null : it.key)} title="this is in several datasets — choose one yourself">
-        {ch.length} datasets <Icon name={isOpen ? "ui-up" : "ui-down"} size="0.8rem" /></button>
+        {ch.length} datasets <Icon name={isOpen ? "ui-up" : "ui-down"} size="0.7rem" /></button></div>
       {isOpen && <div className="wp-ds" role="group" aria-label="choose a dataset">
         <div className="wp-ds-h">Or choose a dataset</div>
         {ch.map((c) => <button key={c.ds} type="button" className="wp-dsrow" onClick={() => p.onPick(c.key, c.ds)}><span className="wp-dsname">{dsName(c.ds)}</span><span className="wp-dsgo" aria-hidden="true">→</span></button>)}
@@ -457,10 +479,14 @@ export function WhatPicker(p: {
   };
   // the category's pill counts what it lists — species or measurements — not observations (those are on each row)
   const badgeTip = (kind: Kind, n: number) => `${n.toLocaleString()} ${kind === "life" ? (n === 1 ? "species or other taxon" : "species and other taxa") : n === 1 ? "measurement" : "measurements"} listed ${tab === "category" ? "in this category" : "from this dataset"} (a count of items, not of observations)`;
-  const section = (title: string, rows: typeof sections.life) => rows.length ? <>
-    <div className="wp-sec">{title}</div>
+  // Sort by sits on the first section's header line, at the right (Betty 2026-12-01); a search result list has no header, so it keeps its own row
+  const sortRow = <div className="wp-sortrow" title={sortBy === "suggested" ? SUGGESTED_TIP : undefined}>
+    <span className="wp-sort-l">Sort by</span><StatPick value={sortBy} options={WHAT_SORTS} onChange={(k) => setSortBy(k as WhatSort)} label="Sort by" />
+  </div>;
+  const section = (title: string, rows: typeof sections.life, first = false) => rows.length ? <>
+    <div className="wp-sec wp-sec-sort"><span>{title}</span>{first && sortRow}</div>
     <div className="wp-list">{rows.map((g) => {
-      const on = open === g.id, ic = tab === "category" ? p.iconOf(g.cat) : undefined, lim = all === g.id ? g.items.length : CAP;
+      const on = open === g.id, ic = tab === "category" ? g.icon ?? p.iconOf(g.cat) : undefined, lim = all === g.id ? g.items.length : CAP;
       return <div key={g.id} className={`wp-group${on ? " open" : ""}`}>
         <button type="button" className="wp-row" aria-expanded={on} onClick={(e) => {
           // opening just opens: the clicked row stays exactly where it is on screen, even when another group above it closes
@@ -476,7 +502,8 @@ export function WhatPicker(p: {
             : g.kind === "water" ? TOPIC_SHOW.map((t) => [t, g.items.filter((it) => topicOf(it) === t)] as const).filter(([, xs]) => xs.length)
             : BIO_SPLIT.has(g.cat) ? BIO_TOPIC_SHOW.map((t) => [t, g.items.filter((it) => bioTopicOf(it) === t)] as const).filter(([, xs]) => xs.length) : [];
           if (topics.length > 1) return <div className="wp-items">{topics.map(([t, xs]) => <Fragment key={t}><div className="wp-sub">{t}</div>{xs.map((it) => itemBtn(it))}</Fragment>)}</div>;
-          return <div className="wp-items">{g.items.slice(0, lim).map((it) => itemBtn(it))}
+          return <div className="wp-items">{underHeads(g.items, (it) => headOf(it, tab === "category" ? g.name : undefined), [DATASET_HEADS[SIO_DS]]).slice(0, lim).map(({ item, head, sub }) => <Fragment key={`${item.key}|${item.inDs ?? ""}`}>
+            {head && <div className="wp-method">{head.startsWith("eDNA") ? <><span className="wp-asis">eDNA</span>{unbroken(head).slice(4)}</> : unbroken(head)}</div>}{sub && <div className="wp-sub">{sub}</div>}{itemBtn(item)}</Fragment>)}
             {g.items.length > lim && <button type="button" className="wp-more" onClick={() => setAll(g.id)}>Show all {g.items.length.toLocaleString()}</button>}</div>;
         })()}
       </div>;
@@ -488,18 +515,15 @@ export function WhatPicker(p: {
         <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search species or measurements" aria-label="Search species or measurements" /></label>
       {!found && <div className="wp-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === "category"} className={tab === "category" ? "on" : ""} onClick={() => { setTab("category"); setOpen(null); }}>By category</button>
         <button type="button" role="tab" aria-selected={tab === "dataset"} className={tab === "dataset" ? "on" : ""} onClick={() => { setTab("dataset"); setOpen(null); }}>By dataset</button></div>}
-      <div className="wp-sortrow" title={sortBy === "suggested" ? SUGGESTED_TIP : undefined}>
-        <span className="wp-sort-l">Sort by</span><StatPick value={sortBy} options={WHAT_SORTS} onChange={(k) => setSortBy(k as WhatSort)} label="Sort by" />
-        <span className="wp-ncap" title="the number on each row: how many observations this release holds for it">observations</span>
-      </div>
+      {found && sortRow}
     </div>
     {p.loading && <div className="hint">{p.loading}</div>}
     {found ? <div className="wp-list">
-      {found.slice(0, CAP).map((it) => itemBtn(it, tab === "category" ? plainCat(catOf(it)) : undefined))}
+      {found.slice(0, CAP).map((it) => itemBtn(it, tab === "category" ? plainCat(splitCategory(catOf(it), it.groups?.class ?? "", it.label) ?? catOf(it)) : undefined, true))}
       {!found.length && <div className="hint wp-none">Nothing matches “{q}”.</div>}
       {found.length > CAP && <div className="hint wp-none">{found.length.toLocaleString()} matches — type more to narrow.</div>}
     </div> : <div className="wp-groups" data-tour="what-list">
-      {section("Environmental", sections.water)}{section("Biological", sections.life)}
+      {section("Environmental", sections.water, true)}{section("Biological", sections.life, !sections.water.length)}
     </div>}
   </div>;
 }

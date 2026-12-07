@@ -4,8 +4,8 @@
 -- month, slice column cruise_month), like the slice's year, so a January cruise's 31 December stations sit in its January —
 -- explore#17), the season ({{quarter_filter}} is TRUE or quarter IN (...), the slice's quarter being the cruise's season,
 -- 1 = DJF … 4 = SON), the depth band and — for bio — one life stage and one denominator
--- ({{val}} = density_per_10m2 | density_per_1000m3 | value).
--- {{zeros}} is TRUE (a sampled tow with no catch counts as 0, the default) or FALSE (positive tows only).
+-- ({{val}} = density_per_10m2 | density_per_1000m3 | density_per_km2 | value).
+-- {{zeros}} is TRUE (a sample without the species counts as 0, the default) or FALSE (only where found).
 -- {{dataset_filter}} is TRUE or dataset_key IN (...) — the dataset pills (rule 4: the picker filters to datasets).
 -- {{cruise_filter}} is TRUE or the cruises picked in When: cruise_key IN ('2025-04-33RL', …) (sqltpl.ts cruiseFilterSql).
 -- {{area_filter}} is TRUE or the Area predicate (src/area.ts, explore#20): a station pattern, a lon/lat box or a region's
@@ -13,7 +13,7 @@
 -- a NULL {{val}} is a row the chosen denominator cannot be derived for (e.g. manta tows per 10 m2):
 -- it is excluded here and COUNTED per dataset by picker.sql for the pills (D8 rule 4).
 qual_ok
-  AND ({{zeros}} OR obs_id IS NOT NULL)  -- zeros=0 (positive-only): drop the zero-filled tows of slice_bio.sql, so the statistics run over tows with a catch
+  AND ({{zeros}} OR (obs_id IS NOT NULL AND value IS DISTINCT FROM 0))  -- zeros=0 (only where found): drop the zero-filled samples of slice_bio.sql and the 0s a dataset recorded itself
   AND COALESCE(year::INTEGER * 100 + COALESCE({{cruise_month}}, month(datetime)), year::INTEGER * 100 + 6) BETWEEN {{ym0}} AND {{ym1}}  -- year is a SMALLINT in the release: * 100 overflows INT16 without the cast
   AND {{quarter_filter}}
   AND (depth_bin IS NULL OR depth_bin BETWEEN {{d0}} AND {{d1}})

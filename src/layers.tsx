@@ -89,6 +89,10 @@ export function LayersCard(p: { sel: Sel; setSel: (s: Partial<Sel>) => void; the
         <label className="hint rev"><input type="checkbox" checked={ramp.reversed} disabled={!p.sel.data} onChange={(e) => setRamp(ramp.base, e.target.checked)} /> reverse</label>
         {p.sel.ramp && <button type="button" className="linkish" onClick={() => p.setSel({ ramp: null })}>default</button>}
       </div>
+      {(p.sel.lens === "hex" || p.sel.lens === "station" || p.sel.lens === "region" || (p.sel.lens === "contour" && p.sel.surface === "value")) && <label className="layers-row layers-sub" title="By default one colour means one value in every view of this variable, whatever the year, season, depth or area you pick, so maps can be compared. Tick to spread the colours over what is on the screen now (`rescale=on`).">
+        <input type="checkbox" disabled={!p.sel.data} checked={p.sel.rescale} onChange={(e) => p.setSel({ rescale: e.target.checked })} />
+        Rescale to current view <span className="hint">{p.sel.rescale ? "the colours fit what is on screen" : "the colours stay fixed across years and filters"}</span>
+      </label>}
       {p.sel.lens === "contour" && <label className="layers-row layers-sub" title="the points the Contours surface was fitted to (D43)">
         <input type="checkbox" disabled={!p.sel.data} checked={p.sel.inputs ?? (p.sel.interp === "tps" || p.sel.grain === "station")} onChange={(e) => p.setSel({ inputs: e.target.checked })} />
         Inputs <span className="hint">the sites or stations the surface was fitted to</span>

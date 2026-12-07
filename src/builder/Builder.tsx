@@ -349,7 +349,7 @@ export function Builder() {
                               return (
                                 <div className={`row1${on ? " on" : ""}`} key={r.id}>
                                   <label className="it"><input type="checkbox" checked={on} onChange={(e) => tickRow(r, e.target.checked)} />
-                                    <span className="nm">{r.label}{r.sub && <i>{r.sub}</i>}</span>
+                                    <span className="nm">{r.sci ? <span className="sci">{r.label}</span> : r.label}{r.sub && <i>{r.sub}</i>}</span>
                                     <em>{rowTag(r, dsName)}</em></label>
                                   {on && r.items.length > 1 && <div className="from">{from}{" · "}
                                     <button type="button" className="lnkbtn" aria-expanded={chOpen} onClick={() => setChoose((s) => { const x = new Set(s); x.has(r.id) ? x.delete(r.id) : x.add(r.id); return x; })}>{chOpen ? "done" : "choose"}</button></div>}

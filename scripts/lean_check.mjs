@@ -302,7 +302,7 @@ C("species_units_zeros", async () => {
   check(v.sel.stage === "egg" && v.sel.den === "per_1000m3", `the link's stage and units hold (${v.sel.stage}, ${v.sel.den})`);
   await checkCsv("sardine eggs per 1000 m³");
   await click(".zeros-row .tgl"); await idle();
-  check((await qp()).zeros === "0", "Count zeros off is in the URL");
+  check((await qp()).zeros === "0", "Only where found on is in the URL");
   const r = await checkCsv("sardine eggs, zeros off");
   if (r) check(r.rows.every((x) => x.obs_id !== ""), "with zeros off, the CSV has no zero-filled rows");
   noErrors("species_units_zeros");

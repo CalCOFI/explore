@@ -61,7 +61,7 @@ export const TOUR_STEPS: TourStep[] = [
     before: (a) => { if (a.phone) a.sheet("select", "peek"); else if (a.isFolded("depth")) a.unfold("depth"); }, wait: 400 },
   { id: "years", element: q('[data-tour="years"]'), side: "top", title: "Time",
     description: "Observations per year, or the mean ± standard error as a time series. Drag to filter the map to a span of years; the strip keeps the whole record for context. Fold any panel into a pill when you want the map; drag it by its bar, resize it from its edges.",
-    before: (a) => { if (a.phone) a.sheet("select", "peek"); else if (a.isFolded("years")) a.unfold("years"); }, wait: 400 },
+    before: (a) => { if (a.phone) a.sheet("select", "peek"); else a.unfold("years"); }, wait: 400 },
   { id: "map", element: '[data-tour="map"]', side: "over", align: "center", title: "The map",
     description: "Hover a dot for its summary; click a station for its coverage card (every dataset measured there, by year and by month). The legend's 5–95 % window colours the dots.",
     before: (a) => { if (a.phone) a.sheet("select", "peek"); } },

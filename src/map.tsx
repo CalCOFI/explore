@@ -13,6 +13,7 @@ import type { LineThread } from "./gridkey";
 import type { EffortPath } from "./effort";
 import { baseStyle, composeStyle, warmBaseStyles, type BathyState, type BoundaryState } from "./basemap";
 import { rampColors, rampCss } from "./ramps";
+import { scaleDomain } from "./scale";
 
 export const STYLE = {
   dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
@@ -26,18 +27,15 @@ export function colorScale(domain: [number, number], alpha = 220, ramp: string |
   const [lo, hi] = domain, R = rampColors(ramp);
   return (v: number | null | undefined): [number, number, number, number] => {
     if (v == null || !Number.isFinite(v)) return NODATA;
-    const t = hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0.5;
+    const t = hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : v > lo ? 1 : 0; // an empty window never paints the middle: nothing above the floor is the bottom (Betty 2026-12-01)
     const x = t * (R.length - 1), i = Math.min(R.length - 2, Math.floor(x)), f = x - i;
     const a = R[i], b = R[i + 1];
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, alpha];
   };
 }
 export function quantileDomain(vals: number[], stat: Stat): [number, number] {
-  const v = vals.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
-  if (!v.length) return [0, 1];
-  const q = (p: number) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
-  // densities and counts are heavy-tailed: colour on a 5–95 % window (n on 0–95 %)
-  return stat === "n" ? [0, q(0.95)] : [q(0.05), q(0.95)];
+  // the window of a ramp (src/scale.ts: never empty, so a legend never reads "0 to 0")
+  return scaleDomain(vals, stat, false).dom;
 }
 export const viridisCss = rampCss("viridis");
 // the Effort layer's colour (an amber that reads over the sea floor, a surface and either basemap). Translucent and thin
@@ -55,6 +53,7 @@ export interface LayerInputs {
   station: Map<string, StatRow>;
   hex: (StatRow & { hex: string })[];
   hexSel?: string | null;
+  stationHover?: string | null; // the station dot under the pointer: outlined while hovered
   hexHover?: string | null;   // the hexagon under the pointer: outlined while hovered (Betty 2026-11-11)
   region: { features: any[]; stats: Map<string, StatRow & { spatial_name: string }>; stationTo: Map<string, string>; centroid: Map<string, [number, number]>; selected: string | null };
   cruise: { track: { path: [number, number][]; ts: number[] } | null; samples: (StatRow & { latitude: number; longitude: number; grid_key: string })[]; time: number };
@@ -341,9 +340,9 @@ export function buildLayers(inp: LayerInputs): Layer[] {
     getFillColor: dotColor,
     getRadius: dotRadius,
     stroked: lens === "station" || lens === "section" || (lens === "contour" && !!inp.contour?.inputs && !inp.contour?.casts), lineWidthMinPixels: 0.5,
-    getLineColor: (c: GridCell) => (c.grid_key === inp.selectedStation ? [255, 214, 10, 255] : [255, 255, 255, 120]), // a faint white ring lifts every dot off the blue sea floor
-    getLineWidth: (c: GridCell) => (c.grid_key === inp.selectedStation ? 3 : 1), lineWidthUnits: "pixels",
-    updateTriggers: { getPosition: [lens, inp.res, inp.region.stationTo], getFillColor: [lens, inp.res, stat, inp.domain, inp.ramp, inp.station, inp.hex, inp.region.stats, inp.section, inp.contour?.inputs, !!inp.contour?.casts], getRadius: [lens, inp.station, inp.section, inp.contour?.inputs, !!inp.contour?.casts], getLineColor: [inp.selectedStation], getLineWidth: [inp.selectedStation] },
+    getLineColor: (c: GridCell) => (c.grid_key === inp.selectedStation ? [255, 214, 10, 255] : c.grid_key === inp.stationHover ? [255, 255, 255, 255] : [255, 255, 255, 120]), // a faint white ring lifts every dot off the blue sea floor
+    getLineWidth: (c: GridCell) => (c.grid_key === inp.selectedStation ? 3 : c.grid_key === inp.stationHover ? 3 : 1), lineWidthUnits: "pixels",
+    updateTriggers: { getPosition: [lens, inp.res, inp.region.stationTo], getFillColor: [lens, inp.res, stat, inp.domain, inp.ramp, inp.station, inp.hex, inp.region.stats, inp.section, inp.contour?.inputs, !!inp.contour?.casts], getRadius: [lens, inp.station, inp.section, inp.contour?.inputs, !!inp.contour?.casts], getLineColor: [inp.selectedStation, inp.stationHover], getLineWidth: [inp.selectedStation, inp.stationHover] },
     transitions: trans(),
   }));
   // the Area filter's edge (explore#20): what is outside it is not in any statistic, so the line says where the data stop

@@ -14,7 +14,7 @@ export interface Params { [k: string]: Param }
 // tbl is the table a map lens summarizes: `slice`, or `slice_anom` (sql/anom_slice.sql) when it draws an anomaly;
 // clim_loc is the slice column a baseline cell is found by (anomaly.ts anomLoc()), clim_period the slice's cruise month or
 // season ({{cruise_month}} / {{cruise_quarter}}, anomaly.ts anomTokens())
-const RAW = new Set(["val", "hex", "where", "where_nodepth", "where_noyear", "src", "taxon_src", "root_src", "spatial_src", "clim_src", "dataset_filter", "quarter_filter", "bin", "sm_src", "mt_src", "qual_ok", "root_hex7", "tbl", "clim_loc", "clim_period", "area_filter", "cruise_filter", "net_key", "track_src", "track_hex7",
+const RAW = new Set(["val", "hex", "where", "where_nodepth", "where_noyear", "src", "taxon_src", "root_src", "spatial_src", "clim_src", "dataset_filter", "stage_filter", "quarter_filter", "bin", "sm_src", "mt_src", "qual_ok", "root_hex7", "tbl", "clim_loc", "clim_period", "area_filter", "cruise_filter", "net_key", "track_src", "track_hex7", "area_src", "root_net",
   "cruise_month", "cruise_quarter", "cruise_year", "cruise_src", "key_month", "key_year", "key_quarter", "cs_year", "cs_quarter", "cs_month"]);
 
 // THE CRUISE'S MONTH AND SEASON. Since release v2026.11 (calcofi4db 4.34.0; Rasmus Swalethorp 2026-10-16, Ben Best
@@ -44,10 +44,20 @@ export const CRUISE_YEAR_SQL = "year";
 export const cruiseSrcSql = (from: string) => `(SELECT cruise_key, date_median, month_median FROM ${from})`;
 /** a cruise table with none of the median columns: the slice join finds nothing and the key rule stands */
 export const NO_CRUISE_SRC = "(SELECT NULL::VARCHAR AS cruise_key, NULL::DATE AS date_median, NULL::TINYINT AS month_median, NULL::SMALLINT AS season_year WHERE FALSE)";
+export const NO_ROOT_SRC = "(SELECT NULL::VARCHAR AS root_sample_key, NULL::INTEGER AS root_id, NULL::VARCHAR AS dataset_key, NULL::VARCHAR AS grid_key, NULL::VARCHAR AS cruise_key, NULL::DOUBLE AS latitude, NULL::DOUBLE AS longitude, NULL::TIMESTAMP AS datetime, NULL::UBIGINT AS hex7 WHERE FALSE)";
+export const NO_AREA_SRC = "(SELECT NULL::VARCHAR AS gis_key, NULL::DOUBLE AS area_km2, NULL::DOUBLE AS length_km WHERE FALSE)";
+/** the transect-area lookup as the slice joins it, from the registered CSV */
+export const AREA_SRC = "read_csv('farallon_area.csv', header = true, columns = {'gis_key': 'VARCHAR', 'area_km2': 'DOUBLE', 'length_km': 'DOUBLE'})";
 // {{tbl}} defaults to the slice itself; a map lens drawing an anomaly passes slice_anom
 const BUILTIN: Params = { cruise_month: CRUISE_MONTH_SQL, cruise_quarter: CRUISE_QUARTER_SQL, cruise_year: CRUISE_YEAR_SQL, tbl: "slice", area_filter: "TRUE", cruise_filter: "TRUE",
   // sql/slice_bio.sql zero-fills per net: sample_key where obs_bio carries it (App.tsx probes), else per visit
   net_key: "root_id",
+  // sql/slice_bio.sql: the Farallon transect areas (public/farallon_area.csv) once App.tsx has loaded them; the typed empty relation otherwise,
+  // so density_per_km2 is NULL and the join is a no-op
+  area_src: NO_AREA_SRC,
+  // sql/slice_bio.sql tow_empty: the transect log's root samples, from sample_root (the typed empty relation when a caller passes none);
+  // root_net is the column the zero rows call the net (r.root_sample_key where obs_bio carries sample_key, like net_key)
+  root_src: NO_ROOT_SRC, root_net: "r.root_id", root_hex7: "NULL::UBIGINT",
   // sql/effort_track.sql: the path's H3 cell from its sample_root row (`r.hex7`, App.tsx probes the column), else none
   track_hex7: "NULL::UBIGINT",
   cruise_src: NO_CRUISE_SRC, key_month: KEY_MONTH_SQL, key_year: KEY_YEAR_SQL, key_quarter: KEY_QUARTER_SQL,

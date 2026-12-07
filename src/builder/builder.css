@@ -230,3 +230,5 @@ html, body { margin: 0; }
 .tb .row1 .choose label input { margin-top: 2px; }
 .tb .row1 .choose small { color: var(--muted); }
 .tb .row1 .choose .rec { margin-left: auto; color: #1b7a3a; font-weight: 700; white-space: nowrap; }
+/* a scientific name standing as the name itself (names.ts SCIENTIFIC_ONLY_DATASETS) */
+.sci { font-style: italic; }

@@ -151,6 +151,11 @@ h4 { margin: 4px 0 0; font-size: 12px; color: var(--muted); text-transform: uppe
 .menu-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; border-radius: 4px; text-decoration: none; }
 .menu-item:hover { background: var(--panel-2); }
 .menu-item small { display: block; color: var(--muted); font-size: 10px; }
+.range-menu .menu-item { font-size: 15px; padding: 8px 10px; }
+.range-menu .menu-item small { font-size: 13px; line-height: 1.4; margin-top: 2px; color: var(--fg); opacity: 0.8; }
+.range-menu .menu-list { min-width: 300px; }
+.sc-menu.range-menu .menu-btn { background: transparent; border-color: var(--border); font-size: 13px; font-weight: 400; padding: 0 8px; min-height: 0; height: auto; line-height: 1.25; border-radius: 6px; }
+.sc-menu.range-menu .menu-btn:hover, .sc-menu.range-menu .menu-btn.on { background: transparent; border-color: var(--accent); }
 .menu-item:disabled { opacity: 0.5; cursor: default; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: var(--fs-sm, 11px); color: var(--fg); background: var(--panel-2); font-variant-numeric: tabular-nums; font-family: inherit; }
@@ -1011,6 +1016,9 @@ a.lic:hover { color: var(--accent); border-color: var(--accent); }
 .wp-items .wp-sub { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); padding: 14px 8px 4px; }
 .wp-items .wp-sub::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .wp-items .wp-sub:first-child { padding-top: 6px; }
+.wp-items .wp-method { font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--fg); border-bottom: 2px solid var(--fg); padding: 10px 8px 5px; margin-right: 6px; }
+.wp-items .wp-method + .wp-sub { padding-top: 10px; }
+.wp-items .wp-method .wp-asis { text-transform: none; }
 .wp-items .wp-item { border-top: 0; padding: 6px 12px 6px 8px; border-radius: 6px; margin-right: 6px; }
 .wp-item small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
@@ -1095,11 +1103,11 @@ a.lic:hover { color: var(--accent); border-color: var(--accent); }
 .lt-source a:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
 /* title card: more air between the title and the filters row, and room under the last row */
-.sentence > .ts { padding-top: 12px; padding-bottom: 18px; gap: 10px; }
+.sentence > .ts { padding-top: 12px; padding-bottom: 18px; gap: 3px; }
 
 /* title card: no empty strip under the last row (the extras row renders even when it has nothing to say) */
 .ts-extra:empty { display: none; }
-.sentence > .ts { padding-top: 12px; padding-bottom: 13px; gap: 9px; }
+.sentence > .ts { padding-top: 12px; padding-bottom: 13px; gap: 3px; }
 
 /* "All datasets" beside the sources: muted, so it reads as a second step, not another link colour */
 .lt-all { all: unset; cursor: pointer; font-size: 12.5px; color: var(--muted); padding-left: 10px; margin-left: 2px; border-left: 1px solid var(--border); }
@@ -1623,9 +1631,6 @@ a.lic:hover { color: var(--accent); border-color: var(--accent); }
 .vg-txt span { font-size: 12px; color: var(--muted); line-height: 1.35; }
 
 /* the download's one choice: keep the tows with no catch, as a plain tick box under the button */
-.dl-zeros { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0 0; font-size: 13px; color: var(--muted); cursor: pointer; }
-.dl-zeros input { accent-color: var(--accent); margin: 0; }
-.dl-zeros:hover { color: var(--fg); }
 
 /* the Depth profile row carries a small preview of the profile it opens, with the chosen band marked */
 .depth-row .vspark { flex: none; color: var(--accent); background: var(--panel-2); border-radius: 4px; }
@@ -1818,7 +1823,7 @@ body.driver-active .sum-row:has(.sp-list) { padding-bottom: 116px; }
 .dl-tools { margin: 0 -6px; padding-bottom: 2px; }
 /* the Download area stays pinned to the bottom of the Find-data panel, reachable without scrolling (review 2026-11-16: it sat
    below the fold under the steps); the steps scroll above it */
-.lean-steps > .dl-foot { position: sticky; bottom: -14px; z-index: 3; margin-top: auto; margin-bottom: -14px; padding-bottom: 14px; background: var(--panel); box-shadow: 0 -8px 10px -8px color-mix(in srgb, var(--fg) 22%, transparent); }
+.lean-steps > .dl-foot { position: sticky; bottom: -14px; z-index: 3; margin-top: auto; margin-bottom: -14px; padding-bottom: 14px; background: var(--panel-2); /* the card's own colour (.card is --panel-2), so the pinned footer matches the card behind it in dark mode */  box-shadow: 0 -8px 10px -8px color-mix(in srgb, var(--fg) 22%, transparent); }
 
 /* v197: dark mode — near-white, not light blue, on the main actions and the selected states. The step numbers, links and icons stay blue. */
 :root[data-theme="dark"] { --wh: #f4f8fc; --wh-on: #0d2238; }
@@ -2091,7 +2096,8 @@ body .den.mo-sec .den-shf { margin: 6px 0 0 0; font-size: 12.5px; color: var(--m
 .map-empty { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: var(--z-cards, 20); max-width: min(460px, 80%); display: flex; flex-direction: column; gap: 6px;
   padding: 14px 18px; background: var(--panel-2); border: 1.5px solid #ffd60a; border-radius: 12px; box-shadow: 0 10px 26px rgb(10 25 45 / 0.25) !important; font-size: 14px; line-height: 1.4; color: var(--fg); }
 .map-empty b { font-size: 16px; }
-.map-empty .linkish { color: var(--accent); text-decoration: underline; font-weight: 600; }
+.map-empty .me-clear { align-self: flex-end; margin-top: 4px; padding: 8px 18px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.map-empty .me-clear:hover { filter: brightness(1.12); }
 /* cruise rows hover like the Regions list: a rounded light-blue band, no dividers */
 .picker.anchored .picker-pop.plain ul[role="listbox"] li[role="option"] { margin: 1px 6px; border: 0 !important; border-radius: 8px; padding: 5px 8px; }
 .picker.anchored .picker-pop.plain ul[role="listbox"] li[role="option"].active, .picker.anchored .picker-pop.plain ul[role="listbox"] li[role="option"]:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel-2)); }
@@ -2105,6 +2111,10 @@ body .den.mo-sec .den-shf { margin: 6px 0 0 0; font-size: 12.5px; color: var(--m
 .what-stages label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .what-stages input { margin: 0; accent-color: var(--accent); }
 .what-stages .wst-n { font-size: 12.5px; color: var(--muted); }
+.what-stages.multi { row-gap: 8px; }
+.what-stages.multi input { width: 15px; height: 15px; }
+.what-stages .wst-all { flex-basis: 100%; text-align: right; margin-top: -4px; line-height: 1.2; font-size: 13px; }
+.sc-pop-body .what-stages { border-top: 0; padding: 0; }
 /* the dataset entries (option B): name, then how it was collected in small grey type, the count at the right */
 .ds-compact .ents { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .ds-compact .ds-ent { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -2219,9 +2229,11 @@ body .den.mo-sec .den-shf { margin: 6px 0 0 0; font-size: 12.5px; color: var(--m
 .where-draw .wd-btn:hover { border-color: var(--accent); }
 .where-draw .wd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .where-draw .wd-btn[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-/* three ways to draw, one row: a free-hand area, a box, the map's own view (review 2026-11-16) */
-.where-draw { display: flex; flex-wrap: nowrap; gap: 6px; }
-.where-draw .wd-btn { flex: 1 1 0; min-width: 0; width: auto; padding: 7px 6px; gap: 5px; font-size: 13px; white-space: nowrap; }
+/* three ways to draw, one row: a free-hand area, a box, the map's own view (review 2026-11-16). One line at any panel width
+   (Betty 2026-12-01): the buttons share the row by label length and shrink their padding, gap, icon and text before anything wraps */
+.where-draw { display: flex; flex-wrap: nowrap; gap: 5px; }
+.where-draw .wd-btn { flex: 1 1 auto; min-width: 0; width: auto; padding: 7px 4px; gap: 4px; font-size: 12.5px; white-space: nowrap; }
+.where-draw .wd-btn svg { width: 16px; height: 16px; }
 .where-one { margin-top: 4px; font-size: 12px; }
 /* the area in force, named, at the top of Where; and a step the view hides, held: what is in force and a Clear */
 .where-now { display: flex; align-items: baseline; gap: 8px; padding: 6px 9px; margin-bottom: 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 13.5px; min-width: 0; }
@@ -2438,3 +2450,96 @@ body .den.mo-sec .den-shf { margin: 6px 0 0 0; font-size: 12.5px; color: var(--m
 .obs-card .oc-item span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .obs-card .oc-item.oc-pick { color: var(--fg); font-weight: 600; }
 .obs-card .oc-foot { margin-top: 6px; font-size: 11px; }
+
+/* the Data preview (src/datapreview.tsx): the download's row count and first rows, beside Time in the bottom dock */
+.card-preview .card-body { overflow: hidden; }
+.dp { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 5px 10px 6px; font-size: 12px; color: var(--fg); }
+.dp-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.dp-bar > b { font-size: 14px; }
+.dp-bar { margin-top: auto; }
+.dp-note { margin-left: auto; }
+.dp-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent; }
+.dp.stale .dp-scroll { opacity: .5; }
+.dp-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dp-table th, .dp-table td { padding: 3px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.dp-table th { position: sticky; top: 0; background: var(--panel-2); font-weight: 700; }
+.dp-table .num { text-align: right; }
+
+/* the pooled-region phytoplankton dataset (src/phytoapp.tsx): only what the app's own pieces did not already style */
+.lean-steps .phyto-groups { display: flex; gap: 6px; }
+.lean-steps .phyto-groups button { flex: 1 1 0; font: inherit; font-size: 12.5px; padding: 4px 0; white-space: nowrap; cursor: pointer; border: 1px solid var(--border); border-radius: 5px; background: none; color: var(--muted); }
+.lean-steps .phyto-groups button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--fg); }
+.phyto-files { overflow-x: auto; flex: none; }
+.phyto-files .seg button { padding: 1px 7px; font-size: var(--fs-sm, 11px); white-space: nowrap; }
+.phyto-meta-table { overflow: auto; max-height: 56vh; margin-top: 10px; }
+.phyto-meta-table .dp-table td { white-space: normal; vertical-align: top; }
+.phyto-details { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; font-variant-numeric: tabular-nums; }
+.phyto-details > div { margin-top: 5px; font-size: 12px; color: var(--muted); }
+.phyto-details dl { margin: 0; display: grid; gap: 4px; }
+.phyto-details dl > div { display: flex; gap: 10px; }
+.phyto-details dl > div.off { opacity: .45; }
+.phyto-details dt { flex: 0 0 62px; font-weight: 700; }
+.phyto-details dd { margin: 0; display: flex; flex-wrap: wrap; }
+.phyto-details dd span { white-space: nowrap; }
+.phyto-details dd span:not(:last-child)::after { content: "·"; padding: 0 7px; color: var(--muted); }
+/* a scientific name standing as the name itself (names.ts SCIENTIFIC_ONLY_DATASETS) */
+.sci { font-style: italic; }
+
+/* the table-and-eye button at the left of Download CSV opens the Data preview (Betty 2026-11-30) */
+.dl-preview { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 11px; background: var(--accent); color: #fff; border-radius: 9px 0 0 9px; border-right: 1px solid color-mix(in srgb, #fff 40%, transparent); cursor: pointer; }
+.dl-preview:hover, .dl-preview[aria-pressed="true"] { filter: brightness(1.18); }
+.dl-preview:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.dl-foot .dl-split .dl-preview + .dl-main { border-radius: 0; }
+:root[data-theme="dark"] .dl-foot .dl-preview { background: #3a5f88; color: var(--wh, #f4f8fc); border-right-color: #5d7799; }
+
+/* the Data preview's column ticks, beside each name; an unticked column is greyed */
+.dp-table th label { display: inline-flex; align-items: center; vertical-align: middle; gap: 5px; cursor: pointer; }
+.dp-table th input { appearance: none; box-sizing: border-box; display: inline-grid; place-content: center; width: 12px; height: 12px; margin: 0; border: 1px solid color-mix(in srgb, var(--fg) 28%, var(--panel)); border-radius: 3px; background: transparent; cursor: pointer; }
+.dp-table th input:checked::after { content: ""; width: 7px; height: 4px; border: solid color-mix(in srgb, var(--fg) 52%, var(--panel)); border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg); }
+.dp-table th label:hover input { border-color: var(--accent); }
+.dp-table th input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dp-table th.off { color: var(--muted); font-weight: 500; }
+.dp-table td.off { color: color-mix(in srgb, var(--fg) 38%, var(--panel)); }
+/* Show more sits at the bottom right, clear of the panel's resize corner */
+.dp-rows { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; padding-right: 12px; }
+.dp-bar .dp-note { margin-left: 0; }
+.dp-more { all: unset; box-sizing: border-box; cursor: pointer; align-self: center; padding: 3px 12px; border-radius: 5px; background: var(--accent); color: #fff; font-weight: 600; }
+.dp-more:hover:not(:disabled) { filter: brightness(1.12); } .dp-more:disabled { opacity: .55; cursor: default; }
+.dp-more:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+
+/* eggs and larvae ticked together: the map's two colours (src/ramps.ts FOUND_COLOURS) */
+.found-key { display: inline-flex; align-items: center; gap: 12px; }
+.found-key span { display: inline-flex; align-items: center; gap: 5px; }
+.found-key i { width: 11px; height: 11px; border-radius: 50%; background: rgb(205, 211, 217); box-shadow: 0 0 0 1px rgba(127, 127, 127, .55); }
+.found-key i.yes { background: rgb(13, 115, 119); }
+.wp-sec-sort { display: flex; align-items: center; justify-content: space-between; }
+.wp-sec-sort .wp-sortrow { text-transform: none; letter-spacing: normal; font-weight: 400; }
+.wp-sec-sort .sp-list { left: auto; right: 0; } /* the button sits at the right edge, so the list opens leftward instead of running off the panel */
+
+/* the (i) beside the download count: an instant card instead of the browser's slow tooltip */
+.dl-count .info { position: relative; color: var(--muted); display: inline-flex; align-self: center; cursor: help; }
+.dl-count .info:hover, .dl-count .info:focus { color: var(--fg); }
+.dl-count .info::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); width: 230px; padding: 8px 10px; border-radius: 10px; background: #0f1b2b; color: #fff; border: 1px solid #2c3d52; font-size: 12px; font-weight: 400; line-height: 1.35; text-align: left; white-space: normal; pointer-events: none; opacity: 0; visibility: hidden; z-index: 30; }
+.dl-count .info:hover::after, .dl-count .info:focus::after { opacity: 1; visibility: visible; }
+
+/* download footer: less space between the links and the Query Builder row */
+.lean-steps .dl-foot { gap: 4px; }
+.lean-steps .dl-query { margin-top: 0; padding: 4px 6px; }
+
+/* download footer, second pass: a little more air, a clearer divider, and the Query Builder row lined up with the links above it */
+.lean-steps .dl-foot { gap: 8px; }
+.lean-steps .dl-query { margin-top: 4px; padding: 10px 0 2px; border-top: 1px solid var(--lean-line, var(--border-strong)); }
+
+/* the Find data card is solid, so the pinned download footer matches the rest of the panel */
+.card.card-select { background: var(--panel-2); }
+
+/* a multi-dataset row looks like every other row (count on the first line, right-aligned); "N datasets" is the blue link on its
+   first line, with the count under it, both ending at the same edge and the chevron hanging just past it (Betty 2026-12-06) */
+.wp-itemrow { position: relative; }
+.wp-itemrow > .wp-item.multi { padding-right: 10px; width: auto; }
+.wp-itemrow > .wp-item.multi .wp-name { padding-right: 84px; }
+.wp-itemrow > .wp-nds-btn { top: 5px; right: 12px; gap: 1px; }
+.wp-nds-btn > :last-child { margin-right: -12px; }
+
+/* "also in N other" (By dataset) sits on the second line, its last letter under the count's last letter, like "N datasets" */
+.wp-l2 > .wp-nds { margin-left: auto; min-width: 0; padding-top: 0; align-self: baseline; }

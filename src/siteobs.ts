@@ -10,11 +10,11 @@ export interface SiteObsRow {
   taxon_key?: string | null; life_stage?: string | null; depth_bin?: number | null;
   measurement_type: string | null; units: string | null; value: number | null; in_slice?: boolean | null;
 }
-export interface SiteObsItem { label: string; value: number | null; units: string | null; mtype: string | null; in_slice: boolean; depth_bin: number | null }
+export interface SiteObsItem { sci?: string; label: string; value: number | null; units: string | null; mtype: string | null; in_slice: boolean; depth_bin: number | null }
 export interface SiteObsSample { dataset_key: string; sample_id: string; cruise_key: string | null; t: number | null; items: SiteObsItem[] }
 
 /** one entry per sample, its items in the SQL's order; `label` names the taxon (nameOf) or, for water, the depth bin */
-export function groupSiteObs(rows: readonly SiteObsRow[], nameOf: (taxonKey: string) => string): SiteObsSample[] {
+export function groupSiteObs(rows: readonly SiteObsRow[], nameOf: (taxonKey: string) => string, sciOf?: (taxonKey: string) => string | undefined): SiteObsSample[] {
   const out: SiteObsSample[] = [];
   const at = new Map<string, SiteObsSample>();
   for (const r of rows) {
@@ -23,7 +23,8 @@ export function groupSiteObs(rows: readonly SiteObsRow[], nameOf: (taxonKey: str
     if (!s) { s = { dataset_key: r.dataset_key, sample_id: r.sample_id, cruise_key: r.cruise_key ?? null, t: r.t ?? null, items: [] }; at.set(k, s); out.push(s); }
     const depth = r.depth_bin == null ? null : Number(r.depth_bin);
     const label = r.taxon_key ? `${nameOf(r.taxon_key)}${r.life_stage ? ` (${r.life_stage})` : ""}` : depth != null ? `${depth} m` : (r.measurement_type ?? "value");
-    s.items.push({ label, value: r.value == null ? null : Number(r.value), units: r.units ?? null, mtype: r.measurement_type ?? null, in_slice: !!r.in_slice, depth_bin: depth });
+    const sci = r.taxon_key ? sciOf?.(r.taxon_key) : undefined; // the leading part of the label to italicise
+    s.items.push({ ...(sci ? { sci } : {}), label, value: r.value == null ? null : Number(r.value), units: r.units ?? null, mtype: r.measurement_type ?? null, in_slice: !!r.in_slice, depth_bin: depth });
   }
   return out;
 }
