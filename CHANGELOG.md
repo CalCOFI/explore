@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **Explorer: several life stages at once** (Betty, 2026-11-29, the krill dataset). The stages are ticked, all of them by
+  default, and added together tow by tow. The numbered stages (furcilia F1-F7, calyptopis C1-C3) fold into their stage,
+  so nothing is counted twice; the downloads keep the original stage names. `sel.stage` (the link's `stage=`) reads
+  `all`, `none`, or the ticked stages joined by commas. `src/stages.ts`, `src/lifestages.tsx`, `sql/stage_*.sql`,
+  `tests/stages.test.ts`.
+
+- **Explorer: one colour means one number in every view** (Mark, 2026-11-12 meeting; Betty's brief 2026-11-24). The
+  ramp's window is measured once from the variable's whole extent, and the new Range menu chooses it: *Full* (the
+  default) or *Stretched* to what is on the screen. A count starts at 0, so a hexagon with nothing found is the bottom
+  of the ramp, and its top is the 95th percentile of the places with something found; a legend never reads "0 to 0".
+  `src/scale.ts`, `tests/scale.test.ts`.
+
+- **Explorer: a Data preview tab** (Betty, 2026-11-28 and 11-30). Beside Time in the bottom dock: how many rows the
+  Download CSV will hold and its first few, from the same query as the file, with *Show more*. The preview leads with
+  the columns that matter for the pick; a column the whole file has empty, or one that is unticked, is left out of the
+  preview and the download. `src/datapreview.tsx`, `src/previewcols.ts`, `tests/previewcols.test.ts`.
+
+- **Explorer: the pooled-region phytoplankton dataset (calcofi_phytoplankton) is shown by region.** Its samples were
+  pooled across stations before counting, so it has no station, hexagon, contour or section view and no depth or
+  statistic: the person picks years, seasons, cruises and the four regions. A release without its tables shows the
+  dataset the ordinary way, as before. `?phytodev=1` reads local test files on the dev server only. `src/phyto.ts`,
+  `src/phytoapp.tsx`, `src/phytomap.ts`, `src/phytoregions.ts`, `src/phytodata.ts`, `tests/phyto.test.ts`.
+
+- **Explorer: Farallon transects can be counted per km2 surveyed.** Count divided by the area surveyed (transect length
+  times strip width). The areas come from `public/farallon_area.csv` (1.6 MB, the Farallon Institute transect log), read
+  by `sql/slice_bio.sql`; the other datasets carry the new `density_per_km2` column as NULL.
+
+- **Explorer: plainer words for a sample.** A sample is "sample" unless the dataset names its own unit (transect, trawl,
+  pump sample, water sample), and the count line reads *N samples - N caught - N empty* (or *sightings*, *detected*).
+  The (i) beside the count says what one sample is for the dataset (a net's catch for ichthyoplankton, one filter of
+  seawater for eDNA, one bottle of seawater for picoplankton). `src/wording.ts`, `tests/wording.test.ts`.
+
+- **fix: the years stay the dataset's own when nothing matches.** The year range went back to the whole CalCOFI extent
+  when a filter left no samples; it keeps the dataset's years now.
+
 - **Explorer: the wave lies over the map, and the controls stay clear of it** (Ben, 2026-11-17: the dark blue wave
   "looks weird … because of the plain white sliver underneath and before the map"; then, of a preview that moved
   everything up: "controls are now too high up so bleed into top nav"). The strip under the bar is the brand's
