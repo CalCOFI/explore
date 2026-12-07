@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- About: the credits link to calcofi.io's "How we use AI" page (CalCOFI.github.io#56).
+
 - **Explorer: several life stages at once** (Betty, 2026-11-29, the krill dataset). The stages are ticked, all of them by
   default, and added together tow by tow. The numbered stages (furcilia F1-F7, calyptopis C1-C3) fold into their stage,
   so nothing is counted twice; the downloads keep the original stage names. `sel.stage` (the link's `stage=`) reads
