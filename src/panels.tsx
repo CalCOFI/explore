@@ -13,10 +13,10 @@ import { clearOf, type Rect } from "./dock";
 
 // a rail folds to a pill and its fold lives in the URL (`hide=` / `show=`): the three rails, and the depth × time anomaly
 // card (explore#28), which floats like a card but opens and folds like the Depth panel
-export type RailId = "select" | "depth" | "years" | "depthtime";
+export type RailId = "select" | "depth" | "years" | "depthtime" | "preview";
 export type CardId = "section" | "cruise" | "station" | "timing" | "layers";
 export type PanelId = RailId | CardId;
-export const RAILS: RailId[] = ["select", "depth", "years", "depthtime"];
+export const RAILS: RailId[] = ["select", "depth", "years", "depthtime", "preview"];
 export const PANELS: PanelId[] = [...RAILS, "section", "cruise", "station", "timing"];
 export const FOLDED_PX = 28;
 /** where a panel's pill lands, and where a double-click on its bar sends it back to */

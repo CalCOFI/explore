@@ -115,3 +115,15 @@ const ABBR: Record<string, string> = { het: "Heterotrophic" };
 export function humanizeCode(code: string): string {
   return (titleCaseCommonName(code.replace(/[_-]+/g, " ")) ?? code).split(" ").map((w) => ABBR[w.toLowerCase()] ?? w).join(" ");
 }
+
+/** Requested by Mark Ohman (CCE-LTER euphausiid / krill dataset; hardcoded here 2026-11-29): keep the scientific standard.
+ *  His dataset's species go by SCIENTIFIC NAME ONLY, in ITALICS, with no common name, even where the release has one
+ *  ("Pacific krill" for Euphausia pacifica). All of them are species-rank names. Display only: the data is not changed. */
+export const SCIENTIFIC_ONLY_DATASETS = new Set<string>(["cce-lter_euphausiids"]);
+/** a taxon row (taxa.sql: datasets "a,b"; coverage.json: [{dataset_key}]) as the app shows it: for those datasets the
+ *  common name is dropped, kept aside as `hidden_name` so a search for it still finds the species */
+export function asScientificOnly<T extends { scientific_name?: string | null; common_name?: string | null; datasets?: any; sci_only?: boolean; hidden_name?: string | null }>(t: T): T {
+  const ds: string[] = typeof t.datasets === "string" ? t.datasets.split(",") : (t.datasets ?? []).map((d: any) => d.dataset_key);
+  if (!t.scientific_name || !ds.some((d) => SCIENTIFIC_ONLY_DATASETS.has(d))) return t;
+  return { ...t, common_name: null, sci_only: true, hidden_name: t.hidden_name ?? t.common_name };
+}

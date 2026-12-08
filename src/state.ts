@@ -1,4 +1,6 @@
 // selection model = the URL (plan § Architecture). every lens is a pure function of the slice + this.
+import { isMultiStage, stageMatches } from "./stages";
+import { parseCruises, parseGroups, parsePhytoParam, parseRegions } from "./phyto";
 import type { IconName } from "./icons";
 import type { ClimBase } from "./anomaly";
 import { aliasLayers } from "./spatial_registry";
@@ -7,7 +9,7 @@ export type Interp = "idw" | "ok" | "tps";
 export type Surface = "value" | "se" | "n" | "y0" | "y1" | "p05" | "p95" | "spread";
 export type Grain = "station" | "site";
 export type Realm = "bio" | "env";
-export type Den = "per_10m2" | "per_1000m3" | "raw";
+export type Den = "per_10m2" | "per_1000m3" | "per_km2" | "raw";
 export type Stat = "mean" | "med" | "n";
 
 export interface Sel {
@@ -25,7 +27,7 @@ export interface Sel {
   color2: boolean;             // the hexagons coloured by the added variable, not the first pick (`color=var2`; only with var2, in Hexagons)
   stage: string | null;        // bio life stage; null = "let the picker default it" (D8 rule 4)
   den: Den | null;             // bio denominator; null = default per rule 4
-  zeros: boolean;              // bio: a tow a positive-only dataset sampled with no catch counts as 0 (default); zeros=0 = positive tows only
+  zeros: boolean;              // bio: a sample without the species counts as 0 (default); zeros=0 = zeros left out (the "Include zeros" switch is off)
   years: [number, number];
   months: [number, number] | null;  // month-level filter (D20): years=2015-04:2016-10; null = whole years
   q: number[] | null;          // season: quarters kept (q=1,2); null = all
@@ -66,6 +68,11 @@ export interface Sel {
   datao: number | null;        // the data layer's opacity 0–1 (`datao=0.6`); null = 1
   lines: boolean;              // `lines=on`: the CalCOFI lines threaded through their stations and named at both ends, with or without Data (Erin, 2026-10-02)
   obs: string | null;          // `obs=on|<hex>`: every site in the selection as a dot of this colour, in any lens and with Data off (Erin, 2026-10-05); null = off
+  phyto: number | null;        // `phyto=0..5`: the pooled-region phytoplankton dataset and which of its entries is the pick (phyto.ts PARAMS); null = off
+  phytoRegions: string[] | null; // `pr=NE,SE`: its pooled regions; null = all four
+  phytoCr: string[] | null;    // `pcr=9608,1212`: its cruises (year and month, as the provider writes them); null = every cruise
+  phytoGroups: number[] | null; // `pyg=0,2`: its year groups; null = all three
+  rescale: boolean;            // `rescale=on`: colour the map on the window of what is on the screen; off (default) = the variable's whole extent at this hexagon size, so a colour means the same value in every view (src/scale.ts)
   effort: boolean;             // `effort=on`: the survey effort (sample_track: on-effort segments and sight lines) of the selected datasets in the time window, whatever the taxon; off by default, and absent from a release with no sample_track
   strip: StripMode | null;     // the years strip's mode (`strip=mean|cruises`); null = observations. A welcome question needs it.
   tbin: "season" | "year";     // the strip's bin in mean ± se (`tbin=year`): a point per season (cruise quarter, the default — explore#21) or per year
@@ -134,8 +141,8 @@ const parseCam = (v: string | null): Cam | null => {
   if (Math.abs(n[0]) > 180 || Math.abs(n[1]) > 85 || n[2] < 3 || n[2] > 14 || n[3] < 0 || n[3] > 85) return null;
   return roundCam(n as Cam);
 };
-export type PanelId = "select" | "depth" | "years" | "section" | "cruise" | "station" | "timing" | "layers" | "depthtime";
-export const PANEL_IDS: PanelId[] = ["select", "depth", "years", "section", "cruise", "station", "timing", "layers", "depthtime"];
+export type PanelId = "select" | "depth" | "years" | "section" | "cruise" | "station" | "timing" | "layers" | "depthtime" | "preview";
+export const PANEL_IDS: PanelId[] = ["select", "depth", "years", "section", "cruise", "station", "timing", "layers", "depthtime", "preview"];
 /** the folds a visit starts with: Depth is folded to its pill by default and SIGNALS when a pick is sampled at depth —
  *  it never opens itself (2026-09-06). The URL says `show=depth` for a visit that opened it, `hide=…` for the others.
  *  The depth × time anomaly card (explore#28, src/depthtime.ts) is folded to a pill the same way: `show=depthtime` opens
@@ -180,10 +187,13 @@ export const LENS_DESC: Record<Lens, string> = {
 export const STAT_WORD: Record<Stat, string> = { mean: "mean", med: "median", n: "count of observations" };
 export const LAYERS = ["Marine Protected Areas", "National Marine Sanctuaries", "CDFW Regions", "CA Counties"];
 export const ENV_VARS_FALLBACK: Record<string, string> = { temperature: "Sea temperature (°C)", oxygen_ml_l: "Oxygen (ml/L)" };
-export const VAL_COL: Record<Den, string> = { per_10m2: "density_per_10m2", per_1000m3: "density_per_1000m3", raw: "value" };
+export const VAL_COL: Record<Den, string> = { per_10m2: "density_per_10m2", per_1000m3: "density_per_1000m3", per_km2: "density_per_km2", raw: "value" };
+/** how many records of a picker row a denominator can serve */
+export const denN = (r: PickerRow, d: Den) => (d === "per_10m2" ? r.n_10m2 : d === "per_1000m3" ? r.n_1000m3 : d === "per_km2" ? (r.n_km2 ?? 0) : r.n);
 export const DEN_LABEL: Record<Den, string> = {
   per_10m2: "per 10 m² of sea surface",
   per_1000m3: "per 1000 m³ strained",
+  per_km2: "per km² surveyed",
   raw: "raw count",
 };
 // how each denominator is reached from a tow's own effort (sql/density.sql, the fixture calcofi4r / calcofi4py share).
@@ -191,12 +201,14 @@ export const DEN_LABEL: Record<Den, string> = {
 export const DEN_HOW: Record<Den, string> = {
   per_10m2: "count × standard haul factor ÷ proportion sorted — areal, depth-integrated: oblique and vertical tows (CalCOFI's larvae per 10 m²)",
   per_1000m3: "count ÷ proportion sorted ÷ volume strained × 1000 — volumetric: manta tows and any tow with a flowmeter",
+  per_km2: "count ÷ area surveyed (transect length × strip width, km²) — Farallon Institute seabird and mammal transects",
   raw: "as counted — not standardized, so not comparable across gear or datasets",
 };
 // the one-line plain-words version the panel shows beside each choice (DEN_HOW, with its formula, is folded under "How these are calculated")
 export const DEN_SHORT: Record<Den, string> = {
   per_10m2: "area: oblique and vertical tows",
   per_1000m3: "volumetric: manta tows and any tow with a flowmeter",
+  per_km2: "area surveyed: seabird and mammal transects",
   raw: "as counted — not standardized, so not comparable across gear or datasets",
 };
 export const SHF_NOTE = "standard haul factor = 10 × tow depth (m) ÷ volume strained (m³): SWFSC's per-tow multiplier, carried per tow in the release (obs_bio.std_haul_factor) and kept in the download bundle's observations";
@@ -235,7 +247,7 @@ export const DEFAULTS: Sel = {
   lens: "station", res: 5, interp: "tps", surface: "value", grain: "site", inputs: null, labels: true, realm: "bio", taxon: DEFAULT_TAXON, var: "temperature", var2: null, color2: false,
   stage: null, den: null, zeros: true, years: [1949, YEAR_OPEN], months: null, q: null, yview: null, depth: [0, 500], layer: LAYERS[1], region: null, // sanctuaries read at the grid's zoom; MPAs are slivers
   line: 90, cruise: null, cruises: null, stat: "mean", anom: false, base: "month", tour: true, tourOn: false, modal: null, theme: null, release: null, station: null, datasets: null, pool: false,
-  hide: DEFAULT_HIDE, max: null, map: null, bathy: null, bathyo: null, land: true, baseLabels: true, basemapo: null, layers: null, view3d: false, exag: null, cam: null, strip: null, tbin: "season", area: null, ramp: null, data: true, datao: null, lines: false, obs: null, effort: false,
+  hide: DEFAULT_HIDE, max: null, map: null, bathy: null, bathyo: null, land: true, baseLabels: true, basemapo: null, layers: null, view3d: false, exag: null, cam: null, strip: null, tbin: "season", area: null, ramp: null, data: true, datao: null, lines: false, obs: null, effort: false, rescale: false, phyto: null, phytoRegions: null, phytoCr: null, phytoGroups: null,
 };
 
 /** "Reset all" (the lean panel's header): every filter and view setting back to its default — Stations, all years, seasons
@@ -247,7 +259,7 @@ export function resetPatch(): Partial<Sel> {
   return { cruises: null, lens: d.lens, res: d.res, interp: d.interp, surface: d.surface, grain: d.grain, inputs: d.inputs, labels: d.labels,
     years: d.years, months: d.months, q: d.q, yview: d.yview, depth: d.depth, layer: d.layer, region: d.region, line: d.line, cruise: d.cruise,
     stat: d.stat, anom: d.anom, base: d.base, datasets: d.datasets, area: d.area, station: d.station, view3d: d.view3d, obs: d.obs, strip: d.strip,
-    tbin: d.tbin, effort: d.effort, data: d.data, lines: d.lines, var2: null, color2: false, pool: d.pool };
+    tbin: d.tbin, effort: d.effort, data: d.data, lines: d.lines, var2: null, color2: false, pool: d.pool, phytoRegions: null, phytoCr: null, phytoGroups: null };
 }
 
 const num = (v: string | null, d: number) => (v != null && v !== "" && !isNaN(+v) ? +v : d);
@@ -352,6 +364,11 @@ export function fromUrl(): Sel {
     lines: p.get("lines") === "on",
     obs: parseObs(p.get("obs")),
     effort: p.get("effort") === "on",
+    rescale: p.get("rescale") === "on",
+    phyto: parsePhytoParam(p.get("phyto")),
+    phytoRegions: parseRegions(p.get("pr")),
+    phytoCr: parseCruises(p.get("pcr")),
+    phytoGroups: parseGroups(p.get("pyg")),
     datao: (v => v != null && v !== "" && isFinite(+v) && +v >= 0 && +v < 1 ? Math.round(+v * 100) / 100 : null)(p.get("datao")),
   };
 }
@@ -416,6 +433,13 @@ export function toUrl(s: Sel) {
   if (s.lines) p.set("lines", "on");
   if (s.obs) p.set("obs", s.obs === OBS_COLOR ? "on" : s.obs);
   if (s.effort) p.set("effort", "on");
+  if (s.rescale) p.set("rescale", "on");
+  if (s.phyto != null) {
+    p.set("phyto", String(s.phyto));
+    if (s.phytoRegions?.length) p.set("pr", s.phytoRegions.join(","));
+    if (s.phytoCr?.length) p.set("pcr", s.phytoCr.join(","));
+    if (s.phytoGroups?.length) p.set("pyg", s.phytoGroups.join(","));
+  }
   // URLSearchParams escapes , and : (%2C %3A) though both are legal in a query string; a link people read and paste
   // keeps them raw — `cam=-121.2,32.6,7.2,40,-60`, `taxon=worms:217452` (Ben, 2026-09-10: "doesn't get so ugly")
   const url = `${location.pathname}?${p.toString().replace(/%2C/g, ",").replace(/%3A/g, ":")}`;
@@ -427,7 +451,7 @@ export function toUrl(s: Sel) {
 // depth band, the added variable, the hexagon size, the line, the layer — is a history entry, so Back undoes it; everything
 // else (the map's pan and zoom, folds, the strip's zoom, the app's own defaults filled in after a load: stage, units, dataset,
 // the cruise a view opens on) replaces the entry, so Back never lands on a half-loaded state that re-fills itself.
-const NAV: [string, string][] = [["lens", "station"], ["taxon", DEFAULT_TAXON], ["var", ""], ["years", ""], ["q", ""], ["area", ""], ["cr", ""], ["depth", ""], ["var2", ""], ["res", ""], ["line", ""], ["layer", ""], ["datasets", ""]];
+const NAV: [string, string][] = [["lens", "station"], ["taxon", DEFAULT_TAXON], ["var", ""], ["years", ""], ["q", ""], ["area", ""], ["cr", ""], ["depth", ""], ["var2", ""], ["res", ""], ["line", ""], ["layer", ""], ["datasets", ""], ["phyto", ""], ["pr", ""], ["pcr", ""], ["pyg", ""]];
 // filled in by the app itself when absent (the dataset the pick opens on): only a change from one value to another is a step
 const AUTO = new Set(["datasets"]);
 export function historyMode(prev: string, next: string): "push" | "replace" {
@@ -447,7 +471,7 @@ export function historyMode(prev: string, next: string): "push" | "replace" {
 // the picker's rule-4 defaults, from picker.sql rows
 export interface PickerRow {
   dataset_key: string; life_stage: string | null; effort_class: string; tow_type: string | null; units: string;
-  n: number; n_10m2: number; n_1000m3: number; n_flagged: number; n_filled?: number;
+  n: number; n_10m2: number; n_1000m3: number; n_km2?: number; n_flagged: number; n_filled?: number;
 }
 export function defaultStage(rows: PickerRow[]): string | null {
   // the stage with the most rows carrying effort, tie -> most rows; eggs and larvae are never merged
@@ -464,11 +488,14 @@ export function defaultStage(rows: PickerRow[]): string | null {
 }
 export function defaultDen(rows: PickerRow[], stage: string | null): Den {
   // the denominator that covers the most datasets WITH effort for this taxon x stage — never largest-n
-  const ds10 = new Set<string>(), ds1000 = new Set<string>();
-  for (const r of rows) if (r.life_stage === stage) {
+  const ds10 = new Set<string>(), ds1000 = new Set<string>(), dsKm2 = new Set<string>();
+  const several = isMultiStage(rows);
+  for (const r of rows) if (several ? stageMatches(r.life_stage, stage) : r.life_stage === stage) {
     if (r.n_10m2 > 0) ds10.add(r.dataset_key);
     if (r.n_1000m3 > 0) ds1000.add(r.dataset_key);
+    if ((r.n_km2 ?? 0) > 0) dsKm2.add(r.dataset_key);
   }
-  if (ds10.size === 0 && ds1000.size === 0) return "raw";
+  // seabirds and mammals (Farallon transects) show per km² surveyed: transects differ in length, so a raw count is not comparable (Betty 2026-12-01)
+  if (ds10.size === 0 && ds1000.size === 0) return dsKm2.size > 0 ? "per_km2" : "raw";
   return ds1000.size > ds10.size ? "per_1000m3" : "per_10m2";
 }

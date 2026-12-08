@@ -23,6 +23,9 @@ export interface SentenceCtx {
   // the preliminary mark beside the cruise (stage.ts viewStage()): the provider's wording and, on hover, the release's own
   // value; null for a finished cruise, a view of more than one cruise, or a release whose sample_root carries no stage
   cruiseStage?: { label: string; title: string } | null; layerNames: string[]; regionName: string | null;
+  // life stages ticked and added together (src/stages.ts): the stage chip opens these boxes and reads this label
+  stageBoxes?: ReactNode; stageLabel?: string;
+  found?: boolean; foundKey?: boolean; // eggs and larvae both ticked: found / not found; foundKey = the map shows just those two colours
   stages: [string | null, number][]; denRows: (d: Den) => number; defaultDen: (stage: string | null) => Den;
   areaText: string | null; // the Area filter's clause (src/area.ts areaWord), null = everywhere (explore#20)
   years: [number, number]; yearMax: number; hasDepthAxis: boolean; hasClim: boolean; climWindow: [number, number] | null;
@@ -34,11 +37,13 @@ export interface SentenceCtx {
   // the other datasets that hold this pick (one shown at a time): the Source line offers them as a switch (Betty 2026-11-10)
   dsSwitch?: { dk: string; nm: string; st: string; go: (() => void) | null }[];
   datasetsInSlice: string[]; dsOn: (dk: string) => boolean; toggleDataset: (dk: string) => void; dsColor: (dk: string) => string; short: (dk: string) => string;
-  subject: string; unit: string;
+  subject: string; unit: string; subjectSci?: boolean;
   // a derived variable says so right after its name (castgrain.ts): the word, its hover (the registry's definition) and
   // the popover's parts — the definition, how it is computed, the dataset page that holds its methods
   derived?: DerivedNote | null;
   countWord?: string;         // what the count counts: "observations", or "casts" for a per-cast variable
+  canRescale?: boolean;       // the map's colours can be fitted to the view (the Range menu): hexagons, stations, regions, the contour value surface
+  scaleNote?: string | null;         // 'all years' | 'current view': which window the ramp was measured on (src/scale.ts); null for lenses that measure the screen
   domain: [string, string] | null;   // null: nothing is drawn, so there is no range to show (an empty section — App.tsx)
   bar: string; count: number; status: string; ready: boolean; seaFloor: boolean;
   countLabel?: string | null; // the count in words, when it is more than "N observations" ("1,204 samples · found in 31", App.tsx countText)
@@ -51,8 +56,8 @@ export interface SentenceCtx {
 }
 
 /** a chip that opens a small list (the statistic, the stage, the lens …): the shared Menu, chip-shaped */
-export function ChipMenu(p: { label: ReactNode; items: MenuItem[]; title?: string; icon?: IconName; "data-tour"?: string }) {
-  return <Menu className="sc-menu" label={p.label} items={p.items} icon={p.icon} title={p.title} data-tour={p["data-tour"]} />;
+export function ChipMenu(p: { label: ReactNode; items: MenuItem[]; title?: string; icon?: IconName; className?: string; "data-tour"?: string }) {
+  return <Menu className={`sc-menu${p.className ? ` ${p.className}` : ""}`} label={p.label} items={p.items} icon={p.icon} title={p.title} data-tour={p["data-tour"]} />;
 }
 /** a chip that opens custom content (a year range, the seasons, the depth band, the dataset pills) */
 export function ChipPop(p: { label: ReactNode; title?: string; icon?: IconName; width?: number; children: ReactNode; className?: string; closeOnPick?: boolean }) {
@@ -130,9 +135,9 @@ export function Sentence(c: SentenceCtx) {
   const subjectPicker = () => sel.realm === "bio"
     ? <Picker variant="chip" id="ts-organism" label="organism" value={sel.taxon} items={c.organismItems} onChange={(k) => setSel({ taxon: k, stage: null, den: null, cruise: null })} groups={c.organismGroups} letters browse placeholder="search species, genus, family…" dsColor={c.dsColor} dsShort={c.short} loading={c.organismItems.length ? null : c.loading} native={c.native} sheet={c.phone} />
     : <Picker variant="chip" id="ts-variable" label="variable" value={sel.var} items={c.variableItems} onChange={(k) => setSel({ var: k, cruise: null })} groups={c.variableGroups} defaultGroup="category" browse placeholder="search temperature, nitrate, chlorophyll…" dsColor={c.dsColor} dsShort={c.short} loading={c.variableItems.length ? null : "…"} native={c.native} sheet={c.phone} />;
-  const stageMenu = () => <ChipMenu label={sel.stage ?? "all life stages"} title="life stage" items={c.stages.map(([s, n]) => ({ label: s ?? "(none)", hint: `${fmtN(n)} observations`, selected: s === sel.stage, onSelect: () => setSel({ stage: s, den: c.defaultDen(s) }) }))} />;
+  const stageMenu = () => c.stageBoxes ? <ChipPop label={c.stageLabel} title="life stage" width={280}>{c.stageBoxes}</ChipPop> : <ChipMenu label={sel.stage ?? "all life stages"} title="life stage" items={c.stages.map(([s, n]) => ({ label: s ?? "(none)", hint: `${fmtN(n)} observations`, selected: s === sel.stage, onSelect: () => setSel({ stage: s, den: c.defaultDen(s) }) }))} />;
   const statMenu = () => <ChipMenu label={STAT_WORD[sel.stat]} title="the summary statistic" items={(["mean", "med", "n"] as Stat[]).map((k) => ({ label: STAT_LABEL[k], selected: k === sel.stat, onSelect: () => setSel({ stat: k }) }))} />;
-  const denMenu = () => <ChipMenu label={sel.den ? DEN_LABEL[sel.den] : "…"} title="how counts are standardized" items={(["per_10m2", "per_1000m3", "raw"] as Den[]).map((d) => ({ label: DEN_LABEL[d], hint: DEN_HOW[d], disabled: c.denRows(d) === 0, selected: d === sel.den, onSelect: () => setSel({ den: d }) }))} />;
+  const denMenu = () => <ChipMenu label={sel.den ? DEN_LABEL[sel.den] : "…"} title="how counts are standardized" items={(["per_10m2", "per_1000m3", "per_km2", "raw"] as Den[]).map((d) => ({ label: DEN_LABEL[d], hint: DEN_HOW[d], disabled: c.denRows(d) === 0, selected: d === sel.den, onSelect: () => setSel({ den: d }) }))} />;
   const lensMenu = (label: string) => <ChipMenu label={label} icon={LENS_ICON[sel.lens]} title="how the observations are gathered on the map" items={LENSES.map((l) => ({ label: LENS_SHORT[l], icon: LENS_ICON[l], hint: LENS_DESC[l], selected: l === sel.lens, onSelect: () => c.onLens(l) }))} />;
   const resMenu = () => <ChipMenu label={RES_KM[sel.res]} title="hexagon size" items={[3, 4, 5, 6, 7].map((r) => ({ label: RES_KM[r], hint: `H3 resolution ${r}`, selected: r === sel.res, onSelect: () => setSel({ res: r }) }))} />;
   const interpMenu = () => <ChipMenu label={INTERP_WORD[sel.interp]} title="the interpolator" items={INTERPS.map((m) => ({ label: INTERP_LABEL[m], hint: INTERP_HOW[m], selected: m === sel.interp, onSelect: () => setSel({ interp: m }) }))} />;
@@ -182,13 +187,14 @@ export function Sentence(c: SentenceCtx) {
     w(" "); chip("stage", pill, () => pill);
   };
   if (c.open) chip("realm", sel.realm === "bio" ? "Biology" : "Environment", realmMenu);
-  chip("subject", c.subject, subjectPicker, true);
+  chip("subject", c.subjectSci ? <span className="sci">{c.subject}</span> : c.subject, subjectPicker, true);
   // a derived variable: "(derived, one value per cast)" — the hover is its definition, the chip opens it with its dataset page
   const derived = sel.realm === "env" ? c.derived : null;
   if (derived) { w(" ("); chip("derived", derived.word, () => <ChipPop label={derived.word} icon="ui-about" title={derived.tip} width={340}><DerivedBody d={derived} /></ChipPop>, false, derived.tip); w(")"); }
-  if (sel.realm === "bio") { w(" "); chip("stage", sel.stage ?? "all life stages", stageMenu); }
-  w(", the "); chip("stat", STAT_WORD[sel.stat], statMenu);
-  if (sel.realm === "bio") { w(" "); chip("den", sel.den ? DEN_LABEL[sel.den] : "…", denMenu); }
+  if (sel.realm === "bio") { w(" "); chip("stage", c.stageBoxes ? c.stageLabel ?? "" : sel.stage ?? "all life stages", stageMenu); }
+  if (c.found) { w(", "); chip("stat", c.foundKey ? "where found" : "share of samples where found"); } // egg and larva ticked: no statistic to pick
+  else { w(", the "); chip("stat", STAT_WORD[sel.stat], statMenu); }
+  if (sel.realm === "bio" && !c.found) { w(" "); chip("den", sel.den ? DEN_LABEL[sel.den] : "…", denMenu); }
   w(" ");
   if (sel.lens === "station") chip("lens", "at each station", () => lensMenu("at each station"));
   else if (sel.lens === "hex") { chip("lens", "in hexagons", () => lensMenu("in hexagons")); w(" of "); chip("res", RES_KM[sel.res], resMenu); }
@@ -216,16 +222,25 @@ export function Sentence(c: SentenceCtx) {
   // the legend reads the scale and the count; the STATUS is not here any more — it has its own toast over the map (App.tsx), where
   // a newcomer waiting on "engine warming…" will see it. The title stands above the legend, never beside it: a mouthful of a
   // sentence squeezed into a column beside an unwrapping legend was the 2026-09-07 bug.
+  const foundKey = <span className="found-key"><span><i className="yes" />Found</span>{c.sel.zeros && <span><i />Not found</span>}</span>;
+  // Range: one colour means one number in every view (Full, the default), or the colours fit the map on screen (Stretched)
+  const colourCtl = !c.ready || !c.sel.data || !c.domain || c.foundKey ? null : c.canRescale
+    ? <ChipMenu label={`Range: ${sel.rescale ? "Stretched" : "Full"}`} title="how the map's colours are spread over the numbers" className="range-menu" items={[
+        { label: "Full", hint: "The same colours on every map, whatever years, seasons or areas you pick, so maps can be compared.", selected: !sel.rescale, onSelect: () => setSel({ rescale: false }) },
+        { label: "Stretched", hint: "Fits the colours to the data in view, so small differences stand out. The same colour may mean a different number on another map.", selected: sel.rescale, onSelect: () => setSel({ rescale: true }) },
+      ]} />
+    : c.scaleNote ? <span className="hint"> · Range: {c.scaleNote}</span> : null;
   const legend = <span className="ts-legend" data-tour="legend">
-    {!c.ready ? null : !c.sel.data ? <span className="hint">data off</span> : c.domain ? <><span>{c.domain[0]}</span><span className="bar" style={{ background: c.bar }} /><span>{c.domain[1]} {c.unit}</span></> : <span className="hint">nothing drawn</span>}
+    {!c.ready ? null : !c.sel.data ? <span className="hint">data off</span> : c.foundKey ? foundKey : c.domain ? <><span>{c.domain[0]}</span><span className="bar" style={{ background: c.bar }} /><span>{c.domain[1]} {c.unit}</span></> : <span className="hint">nothing drawn</span>}
     {c.sel.obs && <span className="hint" title="the Observations layer (Layers card): every site in the selection as a dot"> · <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: 4, background: `#${c.sel.obs}`, boxShadow: "0 0 0 1px rgba(127,127,127,.6)", verticalAlign: "middle" }} /> every site sampled</span>}
-    <span className="hint">{c.sel.data && c.domain ? " · 5–95 %" : ""}{c.ready ? ` · ${c.countLabel ?? `${fmtN(c.count)} ${c.countWord ?? "observations"}`}` : ""}</span>
+    {colourCtl}
+    <span className="hint">{c.sel.data && c.domain && !c.foundKey ? (c.canRescale || c.scaleNote ? "" : " · 5–95 %") : ""}{c.ready ? ` · ${c.countLabel ?? `${fmtN(c.count)} ${c.countWord ?? "observations"}`}` : ""}</span>
   </span>;
   return (
     <div className={`sentence${c.open ? " open" : ""}`} data-tour="sentence" style={c.band}>
       <div className={`ts${c.lean && !c.open ? " draggable" : ""}`} ref={card} role="group" aria-label="what the map shows" onPointerDown={grab}
         onDoubleClick={(e) => { if (c.lean && !(e.target as HTMLElement).closest("button, input, select, a, label")) { const z = { x: 0, y: 0 }; setOff(z); saveOff(z); } }}
-        style={c.lean && !c.open && (off.x || off.y) ? { transform: `translate(${off.x}px, ${off.y}px)` } : undefined} title={c.lean && !c.open ? "Drag to move · double-click to re-centre" : undefined}>
+        style={c.lean && !c.open && (off.x || off.y) ? { position: "relative", left: off.x, top: off.y } : undefined} title={c.lean && !c.open ? "Drag to move · double-click to re-centre" : undefined}>
         {c.busy && <span className="ts-load" aria-hidden="true"><i /></span>}
         {c.open ? <>
           <div className="ts-sent">{parts.map((p, i) => typeof p === "string" ? <span key={i} className="w">{p}</span> : <span key={p.key} className="ts-chip">{p.control ? p.control() : <span className="sc static">{p.text}</span>}</span>)}</div>
@@ -242,7 +257,7 @@ export function Sentence(c: SentenceCtx) {
           return <>
             <div className="ts-row lean-title">
               <span className="ts-text">{draw(head)}</span>
-              <span className="ts-legend lt-scale" data-tour="legend">{!c.ready ? null : !c.sel.data ? <span className="hint">data off</span> : c.domain ? <><span>{c.domain[0]}</span><span className="bar" style={{ background: c.bar }} /><span>{c.domain[1]} {c.unit}</span></> : <span className="hint">nothing drawn</span>}</span>
+              <span className="ts-legend lt-scale" data-tour="legend">{!c.ready ? null : !c.sel.data ? <span className="hint">data off</span> : c.foundKey ? foundKey : c.domain ? <><span>{c.domain[0]}</span><span className="bar" style={{ background: c.bar }} /><span>{c.domain[1]} {c.unit}</span></> : <span className="hint">nothing drawn</span>}{colourCtl}</span>
               <button type="button" className="lt-details" onClick={c.onToggle} data-tour="sentence-toggle" title="change what the map shows">Details <Icon name="ui-down" size="0.9em" /></button>
             </div>
             <div className="lt-bottom">

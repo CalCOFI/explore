@@ -55,3 +55,52 @@ function contentKeywordGroup(raw: string): string | null {
   if (["temperature", "salinity", "density", "sigma", "oxygen", "o2", "pressure", "depth", "dynamic height"].some((k) => n.includes(k))) return "Physical Oceanography";
   return null;
 }
+
+/** the picker's header over a dataset's own rows, "method · sampling", so datasets sharing a category stay apart.
+ *  A dataset not listed gets none; rows folded from several datasets never get one. */
+export const DATASET_HEADS: Record<string, string> = {
+  calcofi_phytoplankton: "Microscope · Pooled Regions",
+  "sccoos_ifcb-ctd": "Imaging (IFCB) · CTD Samples",
+  "cce-lter_zooscan": "ZooScan Digital Imaging",
+  "cce-lter_zoodb": "ZooDB Taxonomic Analysis",
+  "calcofi_2022-edna": "eDNA · Fish & Cetaceans",
+  "sio_cetacean-sightings": "Whale & Dolphin Survey",
+};
+
+/** the Scripps Whale Acoustics Lab's dedicated cetacean survey: the authority for marine mammals, listed above the incidental ones */
+export const SIO_DS = "sio_cetacean-sightings";
+
+/** the header over a row, from the datasets that record it. One dataset: its own header. In the zooplankton list a species
+ *  in both ZooScan and ZooDB gets none, and one whose only other dataset is another category's (Crustacea: a few
+ *  ichthyoplankton records) stays under its zooplankton dataset (Betty 2026-11-30). */
+export function headFor(datasets: readonly string[], category?: string): string | undefined {
+  if (datasets.length === 1) return DATASET_HEADS[datasets[0]];
+  if (category !== "Zooplankton") return undefined;
+  const zoo = datasets.filter((d) => DATASET_CATEGORY_FALLBACK[d] === category);
+  return zoo.length === 1 ? DATASET_HEADS[zoo[0]] : undefined;
+}
+
+/** a header that belongs to one picker list, not to the dataset everywhere: the bird survey counts seabirds on purpose,
+ *  its marine mammals (and turtles) are incidental sightings (Betty 2026-11-29). It covers every row of that list the
+ *  dataset takes part in, also one another dataset records too. */
+export const LIST_HEADS: Record<string, { dataset: string; head: string }> = {
+  "Marine Mammals": { dataset: "farallon_bird-mammal", head: "Encountered Incidentally · During Seabird Surveys" },
+};
+
+/** categories named for a method: the picker lists every species their datasets record, also one filed under another
+ *  category because a bigger dataset there records it (northern anchovy: eDNA, and Fish Eggs & Larvae) */
+export const METHOD_CATEGORIES = new Set<string>(["Genomics & eDNA"]);
+
+/** subheaders under a dataset's header, from the species' class: the 2022 eDNA survey ran one assay per group */
+export const DATASET_SUBS: Record<string, (cls: string) => { heading: string; order: number } | undefined> = {
+  "calcofi_2022-edna": (c) => (/^mammalia$/i.test(c) ? { heading: "Cetaceans · D-Loop Assay", order: 0 }
+    : /teleostei|actinopter|elasmobranch|chondrichth/i.test(c) ? { heading: "Fish · 12S Assay", order: 1 } : undefined),
+};
+
+/** the What picker lists the bird and mammal survey as separate rows (Betty 2026-11-29). By the species' class; the sea
+ *  turtles are listed with the marine mammals (Betty 2026-11-29); they carry no class in the release, so they go by name. Anything else stays in the survey's own category. */
+export function splitCategory(category: string, cls: string, name: string): string | undefined {
+  if (category !== "Seabirds & Marine Mammals") return undefined;
+  return /^aves$/i.test(cls) ? "Seabirds" : /^mammalia$/i.test(cls) || /turtle/i.test(name) ? "Marine Mammals" : undefined;
+}
+export const SPLIT_ICON: Record<string, IconName> = { Seabirds: "cat-birds-mammals", "Marine Mammals": "cat-whale" };

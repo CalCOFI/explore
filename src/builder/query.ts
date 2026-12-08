@@ -200,6 +200,11 @@ export function sliceSql(p: Item, i: number, ctx: Ctx): string[] {
   return [make, `CREATE OR REPLACE TABLE bld_${i} AS SELECT * FROM slice`];
 }
 
+/** where a row is (Betty 2026-11-18: the download lacked a position): a row keyed by station, hexagon or region carries the
+ *  latitude and longitude of the samples in it, averaged — for a station, the station's position. Not for a row of a whole
+ *  CalCOFI line or of everything together, where a mean position names no place. */
+export const hasPos = (spec: Pick<Spec, "place">): boolean => spec.place === "station" || spec.place === "hex" || spec.place === "region";
+
 /** the long table: one row per value, tagged with its output column */
 export function longSql(spec: Spec, ctx: Ctx): string {
   const k = keys(spec);
@@ -208,7 +213,8 @@ export function longSql(spec: Spec, ctx: Ctx): string {
     : "";
   const parts = spec.picks.flatMap((p, i) => pickColumns(p, spec).map(({ col, stage }) => {
     const v = p.realm === "bio" ? pickDen(p, spec) : "value";
-    return `SELECT ${[...k.select, `${lit(col)} AS col`, `${v} AS v`].join(", ")}\n  FROM bld_${i}${join}\n  WHERE ${pickWhere(spec, p, stage)}`;
+    const pos = hasPos(spec) ? ["latitude AS lat_", "longitude AS lon_"] : [];
+    return `SELECT ${[...k.select, ...pos, `${lit(col)} AS col`, `${v} AS v`].join(", ")}\n  FROM bld_${i}${join}\n  WHERE ${pickWhere(spec, p, stage)}`;
   }));
   return `CREATE OR REPLACE TABLE bld_long AS\n${parts.join("\nUNION ALL\n")}`;
 }
@@ -220,7 +226,11 @@ export function pivotSql(spec: Spec): string {
   const agg = cols.map((c) => `${STAT_SQL[spec.stat]("v")} FILTER (WHERE col = ${lit(c)}) AS "${c}"`);
   const head = k.names.map((n) => n === "season_n" ? `${SEASON_CASE.replace(/quarter/g, "season_n")} AS season` : n);
   const layer = spec.place === "region" ? [`${lit(spec.layer ?? "")} AS layer`] : [];
-  const sel = [...layer, ...head, ...agg].join(",\n       ");
+  const pos = hasPos(spec) ? ["round(avg(lat_), 5) AS latitude", "round(avg(lon_), 5) AS longitude"] : [];
+  // the position right after the place, before a depth step: date, cruise, line, station, latitude, longitude, depth_m
+  const at = head.indexOf("depth_bin AS depth_m") >= 0 ? head.indexOf("depth_bin AS depth_m") : head.indexOf("depth_m");
+  const keysPos = at >= 0 ? [...head.slice(0, at), ...pos, ...head.slice(at)] : [...head, ...pos];
+  const sel = [...layer, ...keysPos, ...agg].join(",\n       ");
   const by = k.names.length ? `\nGROUP BY ${k.names.join(", ")}\nORDER BY ${k.names.join(", ")}` : "";
   return `SELECT ${sel}\nFROM bld_long${by}`;
 }
@@ -537,7 +547,10 @@ export function aboutColumns(spec: Spec): AboutCol[] {
   };
   const net = netRows(spec), W = net ? waters(spec.picks) : [];
   const keyCols = [...(spec.place === "region" ? [PK.region[0]] : []), ...TK[spec.time], ...(spec.place === "region" ? [PK.region[1]] : PK[spec.place]), ...(spec.depthBy === "10" ? [["depth_m", "top of the 10 m depth step, m"] as [string, string]] : [])];
-  const cols: AboutCol[] = net ? NET_COLS.map(({ col, what }) => ({ col, what })) : keyCols.map(([col, what]) => ({ col, what }));
+  const posCols: [string, string][] = hasPos(spec) ? [["latitude", `mean latitude of the row's samples, decimal degrees north${spec.place === "station" ? " (the station's position)" : ""}`], ["longitude", "mean longitude of the row's samples, decimal degrees east"]] : [];
+  const dAt = keyCols.findIndex(([c]) => c === "depth_m");
+  const withPos = dAt >= 0 ? [...keyCols.slice(0, dAt), ...posCols, ...keyCols.slice(dAt)] : [...keyCols, ...posCols];
+  const cols: AboutCol[] = net ? NET_COLS.map(({ col, what }) => ({ col, what })) : withPos.map(([col, what]) => ({ col, what }));
   spec.picks.forEach((p, i) => {
     const w = W.find((x) => x.picks.some((y) => y.i === i));
     for (const { col, stage } of pickColumns(p, spec)) {

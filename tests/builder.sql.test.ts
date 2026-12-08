@@ -53,6 +53,12 @@ describe("one row per station per year, species and temperature side by side", (
     expect(r[1][A]).toBe(0); expect(r[1][T]).toBe(16);                         // the 99 is not quality-checked
     expect(r[2][A]).toBe(0); expect(r[2][T]).toBeNull();                       // no cast that year: blank, never 0
   });
+  it("each row says where it is: the station's latitude and longitude, beside its line and station (Betty 2026-11-18)", () => {
+    const r = run(BASE);
+    expect(Object.keys(r[0]).slice(0, 5)).toEqual(["year", "line", "station", "latitude", "longitude"]);
+    for (const x of r) { expect(typeof x.latitude).toBe("number"); expect(typeof x.longitude).toBe("number"); }
+    expect(Object.keys(run({ ...BASE, place: "line" })[0])).not.toContain("latitude");   // a whole line is no one place
+  });
   it("positive catches only: the zeros go blank", () => {
     const r = run({ ...BASE, zeros: false });
     expect(r.find((x) => x.year === 1990)![A]).toBeNull();

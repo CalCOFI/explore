@@ -12,7 +12,7 @@ describe("subsetName", () => {
   });
   it("adds every filter in force, and only those", () => {
     const n = subsetName({ ...base, years: [1990, 2005], q: [3, 2], area: "std", zeros: false, lens: "hex", res: 4 }, "csv");
-    expect(n).toBe("calcofi_pacific-sardine_larva_per10m2_positive-only_1990-2005_spring-summer_75-station-grid_hex4_v2026.11.14_20261116.csv");
+    expect(n).toBe("calcofi_pacific-sardine_larva_per10m2_only-where-found_1990-2005_spring-summer_75-station-grid_hex4_v2026.11.14_20261116.csv");
   });
   it("an open-ended year range reads 'now', a month-resolved one keeps its months", () => {
     expect(subsetName({ ...base, years: [2010, 2100] }, "csv")).toContain("_2010-now_");

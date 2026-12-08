@@ -18,11 +18,16 @@ export interface ReproCtx {
   // the depth × time anomaly card is open (explore#28): hand over its two statements too — the per-observation subtraction
   // (sql/anom_slice.sql, over the variable's climatology objects `clim`, the member types that have one) and the card's grid
   depthTime?: { base: ClimBase; clim: string[] } | null;
+  // several life stages added together (src/stages.ts): the predicate over the ticked ones. The slice is then kept per
+  // stage as slice_stages, the lens reads the summed table, and the observation rows behind a view come from slice_stages
+  stages?: string | null;
+  // fish eggs and larvae ticked together: not added, each sample marked found or not (sql/stage_presence.sql)
+  presence?: boolean;
 }
 export const isCast = (ctx: Pick<ReproCtx, "sel" | "grain">) => ctx.sel.realm === "env" && ctx.grain === "cast";
 
 /** the SQL the view ran, in order, with the browser's registered file names replaced by the release's URLs */
-export function resolvedSql(ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "lensParams" | "lensTemplate" | "grain" | "rootHex7" | "cruiseMedian" | "bioNet" | "depthTime">): [string, string][] {
+export function resolvedSql(ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "lensParams" | "lensTemplate" | "grain" | "rootHex7" | "cruiseMedian" | "bioNet" | "depthTime" | "stages" | "presence">): [string, string][] {
   const { sel, catalog } = ctx;
   const cast = isCast(ctx);
   const bioSrc = sources(catalog, "obs_bio"), envSrc = sources(catalog, "obs_env"), rootSrc = sources(catalog, "sample_root"), spSrc = sources(catalog, "sample_spatial"), txSrc = sources(catalog, "taxon");
@@ -39,11 +44,12 @@ export function resolvedSql(ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "
   const params: Params = typeof area === "string" ? { ...ctx.params, area_filter: area.split("'sample_spatial.parquet'").join(readParquetSql(spSrc)) } : ctx.params;
   // a per-cast variable: the same join the browser ran — sample_measurement ⋈ sample_root, units from the registry,
   // the quality predicate qualOkSQL("sm") — against the release's own object URLs (sql/slice_cast.sql)
-  const sliceSql = sel.realm === "bio" ? render("slice_bio", { ...tokens, taxon: sel.taxon, net_key: ctx.bioNet ? "sample_key" : "root_id" })
+  const sliceSql = sel.realm === "bio" ? render("slice_bio", { ...tokens, taxon: sel.taxon, net_key: ctx.bioNet ? "sample_key" : "root_id", root_net: ctx.bioNet ? "r.root_sample_key" : "r.root_id", root_hex7: ctx.rootHex7 ? "r.hex7" : "NULL::UBIGINT" })
     : cast ? render("slice_cast", { ...tokens, sm_src: readParquetSql(sources(catalog, "sample_measurement")), mt_src: readParquetSql(sources(catalog, "measurement_type")), type: sel.var, qual_ok: qualOkSQL("sm"), root_hex7: ctx.rootHex7 ? "r.hex7" : "NULL::UBIGINT" })
     : render("slice_env", tokens);
   return [
     ["01_slice.sql", sliceSql],
+    ...(ctx.stages ? [["01b_stage_split.sql", render("stage_split", {})], ctx.presence ? ["01c_stage_presence.sql", render("stage_presence", { stage_filter: ctx.stages })] : ["01c_stage_combine.sql", render("stage_combine", { stage_filter: ctx.stages })]] as [string, string][] : []),
     [`02_${ctx.lensTemplate}.sql`, render(ctx.lensTemplate, { ...params, ...ctx.lensParams, ...tokens })],
     // a per-cast variable has no depth axis: no depth-strip query to hand over (it would return nothing)
     ...(cast ? [] : [["03_depth_strip.sql", render("depth_strip", { ...params, ...tokens })] as [string, string]]),
@@ -64,6 +70,9 @@ function depthTimeSql(ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "grain"
     ["06_anom_depth_time.sql", render("anom_depth_time", { ...ctx.params, ...tokens })],
   ];
 }
+/** where the observation rows behind a view are read, with their filter: the slice, or — several life stages added
+ *  together — the per-stage rows behind it, kept to the ticked stages */
+export const rowsOf = (ctx: Pick<ReproCtx, "stages">, where: string) => (ctx.stages ? `slice_stages WHERE ${where} AND (${ctx.stages})` : `slice WHERE ${where}`);
 /** the shared filter as the lens applied it, for the observation rows behind a view (the bundle's data/observations) */
 // the FULL filter — years, season, depth band, stage, datasets, area — read off the count template (the depth strip's own `where_nodepth` left the depth band out of the download)
 export const whereSql = (ctx: Pick<ReproCtx, "params">) => { const s = render("count", { ...ctx.params }); return s.slice(s.indexOf("WHERE") + 5).trim(); }; // everything after the FIRST WHERE: a region's Area filter has a WHERE of its own
@@ -73,6 +82,9 @@ const hasDtSql = (sqls: [string, string][]) => sqls.some(([f]) => f === "06_anom
 // a statement that builds a table (the slice, slice_anom) is executed; every other one returns a table, named by its file
 const isCreate = (s: string) => /^\s*(--[^\n]*\n)*\s*CREATE/.test(s); // [^\n], not ".": a Windows checkout has CRLF line ends, and "." stops at the \r
 const stem = (f: string) => f.replace(/^\d+_/, "").replace(/\.sql$/, "");
+// several life stages added together: the two statements between the slice and the lens
+const stageRuns = (sqls: [string, string][]) => sqls.filter(([f]) => f.startsWith("01b_") || f.startsWith("01c_")).map(([f]) => `\nrun("${f}")`).join("");
+const lensFile = (sqls: [string, string][]) => sqls.find(([f]) => f.startsWith("02_"))![0];
 const CAST_NOTE = "a per-cast variable: one value per cast, from sample_measurement joined to the cast's row in sample_root (root_sample_key = sample_key); the same value joins to `sample` on sample_key";
 export const rBody = (version: string, lens: string, sqls: [string, string][], inline: boolean, cast = false) => `# CalCOFI Explorer · ${lens} · release ${version} — the same SQL the browser ran${cast ? `\n# ${CAST_NOTE}` : ""}
 # install.packages("duckdb"); remotes::install_github("calcofi/calcofi4r")
@@ -82,8 +94,8 @@ dbExecute(con, "INSTALL httpfs; LOAD httpfs")          # the object URLs are htt
 ${inline
   ? sqls.map(([f, s]) => `# --- ${f}\n${isCreate(s) ? "dbExecute" : stem(f) + " <- dbGetQuery"}(con, ${JSON.stringify(s)})`).join("\n")
   : `run <- function(f) { sql <- paste(readLines(file.path("query", f)), collapse = "\\n"); if (grepl("^\\\\s*(--.*\\\\n)*\\\\s*CREATE", sql)) dbExecute(con, sql) else dbGetQuery(con, sql) }
-run("${sqls[0][0]}")                                       # the slice (one taxon or one variable)
-summary     <- run("${sqls[1][0]}")                        # the lens table, as in data/summary/${hasDepthSql(sqls) ? `\ndepth_strip <- run("03_depth_strip.sql")` : ""}
+run("${sqls[0][0]}")                                       # the slice (one taxon or one variable)${stageRuns(sqls)}
+summary     <- run("${lensFile(sqls)}")                        # the lens table, as in data/summary/${hasDepthSql(sqls) ? `\ndepth_strip <- run("03_depth_strip.sql")` : ""}
 years       <- run("04_years.sql")${hasDtSql(sqls) ? `
 run("05_anom_slice.sql")                                   # slice_anom: every observation minus its own cell's 1993–2013 normal
 anom_depth_time <- run("06_anom_depth_time.sql")           # the depth × time anomaly card: cruise season × 10 m bin` : ""}`}
@@ -103,8 +115,8 @@ ${inline
   : `def run(f):
     sql = open(f"query/{f}").read()
     return con.execute(sql) if re.match(r"^\\s*(--.*\\n)*\\s*CREATE", sql) else con.execute(sql).df()
-run("${sqls[0][0]}")                                       # the slice (one taxon or one variable)
-summary = run("${sqls[1][0]}")                              # the lens table, as in data/summary/${hasDepthSql(sqls) ? `\ndepth_strip = run("03_depth_strip.sql")` : ""}
+run("${sqls[0][0]}")                                       # the slice (one taxon or one variable)${stageRuns(sqls)}
+summary = run("${lensFile(sqls)}")                              # the lens table, as in data/summary/${hasDepthSql(sqls) ? `\ndepth_strip = run("03_depth_strip.sql")` : ""}
 years = run("04_years.sql")${hasDtSql(sqls) ? `
 run("05_anom_slice.sql")                                    # slice_anom: every observation minus its own cell's 1993–2013 normal
 anom_depth_time = run("06_anom_depth_time.sql")             # the depth × time anomaly card: cruise season × 10 m bin` : ""}`}
@@ -114,7 +126,7 @@ ${lens === "contour" ? `# the Contours lens: the same surface the map drew (calc
 # s = cc.interpolate(summary.rename(columns={"longitude": "lon", "latitude": "lat", "mean": "z"}), method="ok"); s.values
 ` : ""}${inline ? "" : "print(summary.head())\n"}`;
 /** "Copy as…": the whole reproduction as one pasteable text */
-export function copyAs(kind: "sql" | "r" | "py", ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "lensParams" | "lensTemplate" | "version" | "grain" | "rootHex7" | "cruiseMedian" | "bioNet" | "depthTime">): string {
+export function copyAs(kind: "sql" | "r" | "py", ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "lensParams" | "lensTemplate" | "version" | "grain" | "rootHex7" | "cruiseMedian" | "bioNet" | "depthTime" | "stages" | "presence">): string {
   const sqls = resolvedSql(ctx), cast = isCast(ctx);
   if (kind === "sql") return sqls.map(([f, s]) => `-- ${f}\n${s};`).join("\n\n") + "\n";
   return kind === "r" ? rBody(ctx.version, ctx.sel.lens, sqls, true, cast) : pyBody(ctx.version, ctx.sel.lens, sqls, true, cast);

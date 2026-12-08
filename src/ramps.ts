@@ -39,7 +39,11 @@ export function parseRamp(id: string | null | undefined): { base: string; revers
 }
 const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const cache = new Map<string, [number, number, number][]>();
+/** not found, found: the two colours of a map that only says where (src/stages.ts). Not in RAMPS: nothing to pick */
+export const FOUND_RAMP = "found";
+export const FOUND_COLOURS: [number, number, number][] = [[205, 211, 217], [13, 115, 119]];
 export function rampColors(id: string | null | undefined): [number, number, number][] {
+  if (id === FOUND_RAMP) return FOUND_COLOURS;
   const { base, reversed } = parseRamp(id), key = `${base}${reversed ? "_r" : ""}`;
   let v = cache.get(key);
   if (!v) { v = RAMPS[base].stops.map(hex); if (reversed) v = v.slice().reverse(); cache.set(key, v); }

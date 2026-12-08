@@ -46,8 +46,15 @@ describe("a zero-filled taxon: the mean runs over samples, n counts records", ()
   it("count.sql (the title's count): 3 samples in view, found in 1", () => {
     expect(db.exec(render("count", P))[0]).toEqual({ n: 1, n_samples: 3, n_found: 1 });
   });
-  it("positive tows only: the zeros leave, so samples = records", () => {
+  it("only where found: the zeros leave, so samples = records", () => {
     expect(db.exec(render("count", { ...P, zeros: false }))[0]).toEqual({ n: 1, n_samples: 1, n_found: 1 });
+  });
+  it("only where found: a 0 the dataset recorded itself leaves too, and is never counted as found", () => {
+    db.exec("CREATE OR REPLACE TABLE slice_kept AS SELECT * FROM slice");
+    db.exec("UPDATE slice SET value = 0, density_per_10m2 = 0 WHERE obs_id IS NOT NULL");
+    expect(db.exec(render("count", P))[0]).toEqual({ n: 1, n_samples: 3, n_found: 0 });
+    expect(db.exec(render("count", { ...P, zeros: false }))[0]).toEqual({ n: 0, n_samples: 0, n_found: 0 });
+    db.exec("CREATE OR REPLACE TABLE slice AS SELECT * FROM slice_kept");
   });
 });
 

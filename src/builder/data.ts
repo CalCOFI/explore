@@ -5,12 +5,12 @@ import { engine, type Row } from "../engine";
 import { fetchCatalog, resolveVersion, sidecarUrl, sources, type Catalog } from "../release";
 import { cruiseSrcSql, type Params } from "../sqltpl";
 import { CATEGORY_ORDER, DATASET_CATEGORY_FALLBACK, envCategory } from "../categories";
-import { fixDisplayName, titleCaseCommonName } from "../names";
+import { asScientificOnly, fixDisplayName, titleCaseCommonName } from "../names";
 import { UNIFIED } from "../variables";
 
 // one pickable column: a species or a water measurement IN ONE DATASET (Betty 2026-11-13: the same species or measurement
 // comes from several datasets — ichthyo and ZooScan, bottle and CTD — so each is listed, and picked, under its dataset)
-export interface ListItem { realm: "bio" | "env"; id: string; key: string; dataset: string; category: string; label: string; sub: string | null; members: string[]; units: string | null; stages: string[]; n: number }
+export interface ListItem { realm: "bio" | "env"; id: string; key: string; dataset: string; category: string; label: string; sci?: boolean; sub: string | null; members: string[]; units: string | null; stages: string[]; n: number }
 export interface Group { dataset: string; category: string; realm: "bio" | "env"; items: ListItem[] }
 // gridDatasets: the datasets with at least one sample on the station grid (coverage.json stations[].datasets); a dataset
 // outside it (the phytoplankton net samples) has nothing under the Stations lens
@@ -52,9 +52,9 @@ export async function boot(release: string | null): Promise<Boot> {
   }
   // every species, once per dataset that holds it
   const bio: ListItem[] = (cov.taxa ?? []).flatMap((t: any) => {
-    const common = titleCaseCommonName(t.common_name);
+    const shown = asScientificOnly(t as any) as any, common = titleCaseCommonName(shown.common_name);
     return (t.datasets ?? []).map((d: any): ListItem => ({ realm: "bio", id: `bio:${d.dataset_key}:${t.taxon_key}`, key: t.taxon_key, dataset: d.dataset_key, category: "",
-      label: common ?? t.scientific_name ?? t.taxon_key, sub: common ? t.scientific_name : null, members: [], units: null, stages: t.life_stages ?? [], n: d.n_obs ?? 0 }));
+      label: common ?? t.scientific_name ?? t.taxon_key, sci: !!shown.sci_only, sub: common ? t.scientific_name : null, members: [], units: null, stages: t.life_stages ?? [], n: d.n_obs ?? 0 }));
   });
   const order = (g: string) => { const i = (CATEGORY_ORDER as readonly string[]).indexOf(g); return i === -1 ? 99 : i; };
   const catOf = (ds: string, realm: "bio" | "env") => DATASET_CATEGORY_FALLBACK[ds] ?? (realm === "env" ? envCat.get(ds) : null) ?? "Other";

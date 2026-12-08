@@ -1,3 +1,5 @@
+# test data for trying the phytoplankton view (?phytodev=1): never committed
+dev-data/
 node_modules/
 dist/
 public/data

@@ -51,7 +51,7 @@ export function subsetName(p: NameParts, ext: string): string {
   if (p.realm === "bio") {
     if (p.stage) out.push(slug(p.stage));
     if (p.den && DEN[p.den]) out.push(DEN[p.den]);
-    if (p.zeros === false) out.push("positive-only");
+    if (p.zeros === false) out.push("only-where-found");
   }
   if (p.years[0] > 1949 || p.years[1] < p.yearOpen || p.months) {
     const hi = p.years[1] >= p.yearOpen ? "now" : String(p.years[1]);

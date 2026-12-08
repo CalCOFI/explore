@@ -32,7 +32,7 @@ SELECT sm.sample_measurement_id AS obs_id, sm.dataset_key, r.root_id, r.grid_key
        (SELECT any_value(m.units) FROM {{mt_src}} m WHERE m.measurement_type = {{type}}) AS units,
        sm.measurement_value AS value, sm.measurement_qual, {{qual_ok}} AS qual_ok,
        NULL::VARCHAR AS tow_type, NULL::DOUBLE AS std_haul_factor, NULL::DOUBLE AS prop_sorted, NULL::DOUBLE AS volume_sampled_m3,
-       NULL::DOUBLE AS density_per_10m2, NULL::DOUBLE AS density_per_1000m3, NULL::VARCHAR AS effort_class, {{root_hex7}} AS hex7,
+       NULL::DOUBLE AS density_per_10m2, NULL::DOUBLE AS density_per_1000m3, NULL::DOUBLE AS density_per_km2, NULL::VARCHAR AS effort_class, {{root_hex7}} AS hex7,
        r.c_month::TINYINT AS cruise_month, r.c_season_year::SMALLINT AS season_year, r.root_id::VARCHAR AS sample_id,
        sm.sample_key
 FROM {{sm_src}} sm

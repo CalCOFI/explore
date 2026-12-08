@@ -3,7 +3,7 @@
 //   builder.html?pick=env:<dataset_key>:<measurement>    one water measurement from one (env:calcofi_bottle:temperature)
 //   …&pick=…  or  ?pick=a,b                               several: the parameter repeated, or ids separated by commas
 //   …&download=1                                          also start the CSV, once every pick is known
-//   …&rows=sample|year|season|month                       the Rows shape to start on (default year: yearly averages)
+//   …&rows=sample|year|season|month                       the Rows shape to start on (default sample: every sample, as measured)
 //   …&stations=std|ext|all                                the Stations choice (default std: the standard grid)
 //   …&lens=station|hex|region                             Stations, Hexagons or Regions (default station)
 // The ids are the ones src/builder/data.ts lists (ListItem.id). A taxon key carries its own colon (worms:217452), so an id
