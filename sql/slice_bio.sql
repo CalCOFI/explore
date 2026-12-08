@@ -26,10 +26,10 @@
 -- that have records at all, so their zero counts toward the mean, the found share and the sample counts (the app had ~53% of the transects).
 -- A cruise with no record (2021: 956 transects, the provider's ERDDAP has no observations for it; the autumn 2022 cruise) gets no zeros.
 -- SHORT TRANSECTS (farallon_bird-mammal only): a transect under 1 km is left out, observed or empty — the Farallon Institute's own routine
--- exclusion (their reply of 2026-12-01; 274 of 64,421). Longer ones stay, the 87 over 9 km too. The length is from the transect log ({{area_src}}: length_km);
+-- exclusion (their reply of 2026-12-01; 274 of 64,421). Longer ones stay, the 87 over 9 km too. The length is the transect's transect_length ({{area_src}}: length_km);
 -- without the log loaded no transect is dropped.
 -- density_per_km2 (seabird and mammal transects only): count ÷ the transect's surveyed area, from the Farallon Institute transect log
--- ({{area_src}}: gis_key, area_km2 = length_km x width_km; public/farallon_area.csv). The log's key is the last part of sample_id
+-- ({{area_src}}: gis_key, area_km2 = length_km x width_km; the release's sample_measurement transect_area / transect_length). The key is the last part of sample_id
 -- (farallon_bird-mammal:transect:CAC19870503F56). NULL for every other dataset and for a transect with no area.
 CREATE OR REPLACE TABLE slice AS
 WITH pos AS (

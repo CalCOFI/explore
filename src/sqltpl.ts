@@ -46,13 +46,15 @@ export const cruiseSrcSql = (from: string) => `(SELECT cruise_key, date_median, 
 export const NO_CRUISE_SRC = "(SELECT NULL::VARCHAR AS cruise_key, NULL::DATE AS date_median, NULL::TINYINT AS month_median, NULL::SMALLINT AS season_year WHERE FALSE)";
 export const NO_ROOT_SRC = "(SELECT NULL::VARCHAR AS root_sample_key, NULL::INTEGER AS root_id, NULL::VARCHAR AS dataset_key, NULL::VARCHAR AS grid_key, NULL::VARCHAR AS cruise_key, NULL::DOUBLE AS latitude, NULL::DOUBLE AS longitude, NULL::TIMESTAMP AS datetime, NULL::UBIGINT AS hex7 WHERE FALSE)";
 export const NO_AREA_SRC = "(SELECT NULL::VARCHAR AS gis_key, NULL::DOUBLE AS area_km2, NULL::DOUBLE AS length_km WHERE FALSE)";
-/** the transect-area lookup as the slice joins it, from the registered CSV */
-export const AREA_SRC = "read_csv('farallon_area.csv', header = true, columns = {'gis_key': 'VARCHAR', 'area_km2': 'DOUBLE', 'length_km': 'DOUBLE'})";
+/** the transect-area lookup as the slice joins it ({{area_src}}): the release's own transect_area (km²) and transect_length
+ * (km) per Farallon transect, rows of sample_measurement since workflows#291; gis_key is the last part of the sample_key
+ * (farallon_bird-mammal:transect:CAC19870505F166) */
+export const areaSrcSql = (sm: string) => `(SELECT split_part(sample_key, ':', 3) AS gis_key, max(measurement_value) FILTER (WHERE measurement_type = 'transect_area') AS area_km2, max(measurement_value) FILTER (WHERE measurement_type = 'transect_length') AS length_km FROM ${sm} WHERE dataset_key = 'farallon_bird-mammal' AND measurement_type IN ('transect_area', 'transect_length') GROUP BY 1)`;
 // {{tbl}} defaults to the slice itself; a map lens drawing an anomaly passes slice_anom
 const BUILTIN: Params = { cruise_month: CRUISE_MONTH_SQL, cruise_quarter: CRUISE_QUARTER_SQL, cruise_year: CRUISE_YEAR_SQL, tbl: "slice", area_filter: "TRUE", cruise_filter: "TRUE",
   // sql/slice_bio.sql zero-fills per net: sample_key where obs_bio carries it (App.tsx probes), else per visit
   net_key: "root_id",
-  // sql/slice_bio.sql: the Farallon transect areas (public/farallon_area.csv) once App.tsx has loaded them; the typed empty relation otherwise,
+  // sql/slice_bio.sql: the Farallon transect areas (sample_measurement, areaSrcSql) once App.tsx has found them; the typed empty relation otherwise,
   // so density_per_km2 is NULL and the join is a no-op
   area_src: NO_AREA_SRC,
   // sql/slice_bio.sql tow_empty: the transect log's root samples, from sample_root (the typed empty relation when a caller passes none);

@@ -41,8 +41,9 @@
   `src/phytoapp.tsx`, `src/phytomap.ts`, `src/phytoregions.ts`, `src/phytodata.ts`, `tests/phyto.test.ts`.
 
 - **Explorer: Farallon transects can be counted per km2 surveyed.** Count divided by the area surveyed (transect length
-  times strip width). The areas come from `public/farallon_area.csv` (1.6 MB, the Farallon Institute transect log), read
-  by `sql/slice_bio.sql`; the other datasets carry the new `density_per_km2` column as NULL.
+  times strip width). The areas are the release's own `transect_area` rows in `sample_measurement` (km², from the Farallon
+  Institute transect log; workflows#291, first in v2026.12.08), read by `sql/slice_bio.sql`; a release without them
+  leaves the option off. The other datasets carry the new `density_per_km2` column as NULL.
 
 - **Explorer: plainer words for a sample.** A sample is "sample" unless the dataset names its own unit (transect, trawl,
   pump sample, water sample), and the count line reads *N samples - N caught - N empty* (or *sightings*, *detected*).
