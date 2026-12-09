@@ -213,7 +213,6 @@ export const DEN_SHORT: Record<Den, string> = {
 };
 export const SHF_NOTE = "standard haul factor = 10 × tow depth (m) ÷ volume strained (m³): SWFSC's per-tow multiplier, carried per tow in the release (obs_bio.std_haul_factor) and kept in the download bundle's observations";
 export const STAT_LABEL: Record<Stat, string> = { mean: "mean", med: "median", n: "observations" }; // "rows" is database-speak (D12)
-// H3 mean edge length per resolution (km) — what "hexagon size" shows; `res` stays in the URL (D12)
 export const INTERPS: Interp[] = ["tps", "ok", "idw"]; // the spline first: the default since explore#24
 export const INTERP_LABEL: Record<Interp, string> = { idw: "IDW", ok: "kriging", tps: "spline" };
 export const INTERP_WORD: Record<Interp, string> = { idw: "inverse-distance weighting", ok: "ordinary kriging", tps: "a thin-plate spline" };
@@ -237,7 +236,14 @@ export const SURFACE_WORD: Record<Surface, string> = {
   value: "", se: "the error of the estimate", n: "how many observations each station holds", y0: "the first year each station was sampled", y1: "the last year each station was sampled",
   p05: "the 5th percentile at each station", p95: "the 95th percentile at each station", spread: "the spread between the 5th and 95th percentiles",
 };
-export const RES_KM: Record<number, string> = { 3: "~60 km", 4: "~23 km", 5: "~8.5 km", 6: "~3.2 km", 7: "~1.2 km" };
+// hexagon WIDTH ACROSS (corner to corner), km: twice the H3 average edge length. The one list: the Explorer, its
+// downloads and the Query Builder all read it. https://h3geo.org/docs/core-library/restable/
+export const RES_KM: Record<number, string> = { 3: "~120 km", 4: "~45 km", 5: "~17 km", 6: "~6.5 km", 7: "~2.4 km" };
+// datasets where one sample covers more than 2.4 km of ocean, so the finest hexagon would suggest detail the data does not
+// have: seabird and mammal transects (3 km bins)
+export const LONG_SAMPLE_DS: ReadonlySet<string> = new Set(["farallon_bird-mammal"]);
+export const finestRes = (datasets: readonly string[]) => (datasets.some((d) => LONG_SAMPLE_DS.has(d)) ? 6 : 7);
+export const NO_FINE_HEX = "Not available for this data. It is counted over stretches longer than this hexagon.";
 export const LENS_ICON: Record<Lens, IconName> = { station: "lens-stations", hex: "lens-hexagons", contour: "lens-contours", cruise: "lens-cruises", region: "lens-regions", section: "lens-sections" };
 export const RELEASE = "v2026.08.25";
 export const DEFAULT_TAXON = "worms:217452"; // Pacific sardine

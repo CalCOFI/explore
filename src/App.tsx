@@ -72,7 +72,7 @@ import { PhytoPanel, PhytoPreview, PhytoTitle, PhytoYears, phytoWords, usePhyto,
 import { PHYTO_BBOX, PHYTO_LAYER, phytoLayers, phytoTip, pooledStations } from "./phytomap";
 import { groupSiteObs, pacificTime, taxonLabel, utcTime, type SiteObsRow, type SiteObsSample } from "./siteobs";
 import {
-  DEFAULTS, resetPatch, denN, DEN_SHORT, fromUrl, toUrl, defaultStage, defaultDen, LENSES, LENS_TITLE, LENS_SHORT, LENS_DESC, LENS_ICON, RES_KM, INTERPS, INTERP_LABEL, INTERP_WORD, INTERP_HOW, SURFACES, SURFACE_LABEL, GRAIN_LABEL, GRAIN_HOW, type Surface, type Grain, ENV_VARS_FALLBACK, VAL_COL, DEN_LABEL, DEN_HOW, SHF_NOTE, STAT_LABEL, YEAR_OPEN, MAP_HOME,
+  DEFAULTS, resetPatch, denN, DEN_SHORT, fromUrl, toUrl, defaultStage, defaultDen, LENSES, LENS_TITLE, LENS_SHORT, LENS_DESC, LENS_ICON, RES_KM, finestRes, NO_FINE_HEX, INTERPS, INTERP_LABEL, INTERP_WORD, INTERP_HOW, SURFACES, SURFACE_LABEL, GRAIN_LABEL, GRAIN_HOW, type Surface, type Grain, ENV_VARS_FALLBACK, VAL_COL, DEN_LABEL, DEN_HOW, SHF_NOTE, STAT_LABEL, YEAR_OPEN, MAP_HOME,
   type Sel, type Lens, type Den, type Stat, type PickerRow, type PanelId,
 } from "./state";
 type FigureId = PanelId | "map"; // what exports PNG · SVG · CSV from a header: every panel, and the map from its own ⬇
@@ -1379,6 +1379,11 @@ export function App() {
     if (sel.datasets?.length === 1 && keys.includes(sel.datasets[0])) return;
     setSel({ datasets: [sel.datasets?.find((d) => keys.includes(d)) ?? keys[0]] });
   }, [sliceKey, dsChoices, sel.datasets, sel.pool, sel.realm, sel.taxon, sel.var]);
+  // the finest hexagon on offer for what is plotted (state.ts LONG_SAMPLE_DS). Read only once the pick's own rows are in and
+  // the one dataset to show has been settled by the effect above
+  const plotted = sel.realm === "bio" && sliceKey === `bio:${sel.taxon}` ? dsChoices.map(([dk]) => dk).filter(dsOn) : [];
+  const minHex = finestRes(sel.pool || plotted.length === 1 ? plotted : []);
+  useEffect(() => { if (sel.res > minHex) setSel({ res: minHex }); }, [sel.res, minHex]);
   // both ticked, then a dataset that records only one of them: that one stays ticked
   useEffect(() => {
     if (!both || sliceKey !== wantKey || sel.datasets?.length !== 1) return;
@@ -1618,6 +1623,7 @@ export function App() {
   const [topCard, setTopCard] = useState<PanelId | null>(null);
   const [dockTab, setDockTab] = useState<PanelId>("years");
   const dockSeen = useRef<PanelId[]>([]);
+  const dockWant = useRef<PanelId | null>(null);   // the tab whose pill was just clicked: it opens in front
   const [sheet, setSheet] = useState<{ panel: PanelId; detent: Detent }>({ panel: "select", detent: "peek" });
   const [depthPulse, setDepthPulse] = useState(false);
   const [depthDs, setDepthDs] = useState<DepthRow[]>([]);
@@ -2134,19 +2140,26 @@ export function App() {
   const lensOptions = <>
     {sel.lens === "hex" && (() => {
       const setRes = (r: number) => { if (r !== sel.res) { lensClickAt.current = performance.now(); setSel({ res: r, ...(area?.kind === "hex" ? { area: null } : {}) }); } };
-      const SIZE: Record<number, string> = { 3: "60 km", 4: "23 km", 5: "8.5 km", 6: "3.2 km", 7: "1.2 km" };
+      const size = (r: number) => RES_KM[r].replace("~", "");
       // option B (Betty 2026-11-10): a row of hex buttons, each drawn at its relative size — the size is the picture
       const PX: Record<number, number> = { 3: 28, 4: 22, 5: 17, 6: 13, 7: 10 };
       return <div className="opt hexres hexres-b">
-        <div className="hr-head"><span className="k">Choose hexagon size</span></div>
+        <div className="hr-head">
+          <span className="k">Choose hexagon size</span>
+          <span className="hx-info">
+            <button type="button" aria-label="About hexagon size"><Icon name="ui-about" size="0.95rem" /></button>
+            <span className="hx-card">Sizes are the approximate width of one hexagon, from corner to corner.
+              <a href="https://h3geo.org/docs/core-library/restable/" target="_blank" rel="noopener noreferrer">About the H3 hexagon grid</a></span>
+          </span>
+        </div>
         <div className="hr-row" role="radiogroup" aria-label="hexagon size">
           {[7, 6, 5, 4, 3].map((r) => <button key={r} type="button" role="radio" aria-checked={r === sel.res} className={r === sel.res ? "on" : ""}
-            title={`about ${SIZE[r]} across one side`} onClick={() => setRes(r)}>
+            disabled={r > minHex} title={r > minHex ? undefined : `about ${size(r)} across`} aria-label={r > minHex ? `${size(r)}. ${NO_FINE_HEX}` : undefined} onClick={() => setRes(r)}>
             <svg width={PX[r]} height={PX[r]} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 21.1 6.75v10.5L12 22.5 2.9 17.25V6.75Z" /></svg>
-            <span>{r === 3 ? SIZE[r] : SIZE[r].replace(" km", "")}</span>
+            <span>{r === 3 ? size(r) : size(r).replace(" km", "")}</span>
           </button>)}
         </div>
-        <div className="hr-ends"><span>Detailed</span><span>Broad</span></div>
+        <div className="hr-ends"><span>Detailed</span><span>Broad</span>{minHex < 7 && <span className="hx-why" aria-hidden="true">{NO_FINE_HEX}</span>}</div>
       </div>;
     })()}
     {sel.lens === "hex" && anomControl}
@@ -2625,7 +2638,7 @@ export function App() {
         {var2State === "elsewhere"
           ? <div className="v2-how v2-else">Shown in the Hexagon view: it is compared hexagon by hexagon, and is not in this view's map or downloads. <button type="button" className="linkish" onClick={() => setSel({ lens: "hex" })}>Show</button></div>
           : <>
-            <div className="v2-how">Matched by hexagon ({RES_KM[sel.res]}), same years, seasons, area and depth ({sel.depth[0]}–{sel.depth[1]} m).</div>
+            <div className="v2-how">Matched by hexagon ({RES_KM[sel.res]} across), same years, seasons, area and depth ({sel.depth[0]}–{sel.depth[1]} m).</div>
             {var2Err ? <div className="v2-err">{var2Err}</div>
               : !var2Ready ? <div className="v2-how">loading {var2Label}…</div>
               : null}
@@ -2920,7 +2933,7 @@ export function App() {
   const dock = lean && !phone;
   const dockTabs: PanelId[] = !dock ? [] : [!folded("years") && "years", !folded("preview") && "preview", cardOpen.section && !minCards.section ? "section" : cardOpen.cruise && !minCards.cruise ? "cruise" : false, !folded("depthtime") && sel.realm === "env" && !phytoOn && "depthtime"].filter(Boolean) as PanelId[];
   const dockKey = dockTabs.join(",");
-  useEffect(() => { const prev = dockSeen.current; dockSeen.current = dockTabs; const added = dockTabs.filter((t) => !prev.includes(t) && !(t === "preview" && !prev.length)); /* the page opens on Time, so no preview query runs until it is asked for */ if (added.length) setDockTab(added[added.length - 1]); }, [dockKey]);
+  useEffect(() => { const prev = dockSeen.current; dockSeen.current = dockTabs; const added = dockTabs.filter((t) => !prev.includes(t) && !(t === "preview" && !prev.length)); /* the page opens on Time, so no preview query runs until it is asked for */ const want = dockWant.current; dockWant.current = null; if (want) setDockTab(want); else if (added.length) setDockTab(added[added.length - 1]); }, [dockKey]);
   const dockActive: PanelId | null = dockTabs.includes(dockTab) ? dockTab : dockTabs[0] ?? null;
   const yearsOpen = dock ? dockTabs.length > 0 : !folded("years"), depthOpen = !folded("depth") && !phytoOn, selectOpen = !folded("select");
   const resultUp = dock ? false : (cardOpen.section && !minCards.section) || (cardOpen.cruise && !minCards.cruise);
@@ -2969,6 +2982,17 @@ export function App() {
   const docks: Record<PanelId, Dock> = { select: "left", depth: "right", years: "bottom", section: "bottom", cruise: "bottom", station: "right", timing: "right", layers: "right", depthtime: "bottom", preview: "bottom" };
   const closeCard: Partial<Record<CardId, () => void>> = { station: () => setSel({ station: null }), timing: () => setAdvanced(false), layers: () => setLayersOpen(false) };
   const isRail = (id: PanelId) => id === "select" || id === "depth" || id === "years" || id === "depthtime" || id === "preview"; // folds in the URL
+  // the dock's tabs share one panel, so its minimise puts them all away together, and either the Time or the Data
+  // preview pill brings both back with that one in front (Betty 2026-12-08)
+  const collapseDock = () => {
+    setSelRaw((s) => ({ ...s, hide: [...s.hide, ...dockTabs.filter((t) => isRail(t) && !s.hide.includes(t))] }));
+    dockTabs.filter((t) => !isRail(t)).forEach((t) => minCard(t as CardId));
+  };
+  const restoreDock = (id: "years" | "preview") => {
+    if (!dock) { toggleFold(id); return; }
+    dockWant.current = id; setDockTab(id); setTopCard(id);
+    setSelRaw((s) => ({ ...s, hide: s.hide.filter((h) => h !== "years" && h !== "preview") }));
+  };
   const dockLabels: Partial<Record<PanelId, string>> = { years: "Time", preview: "Data preview", section: "Section", cruise: "Cruise series", depthtime: "Anomaly" };
   const dockTitle = <span className="dock-tabs" role="tablist">
     {dockTabs.map((t) => <button key={t} type="button" role="tab" aria-selected={t === dockActive} className={t === dockActive ? "on" : ""} onClick={() => { setDockTab(t); setTopCard(t); }}><Icon name={icons[t]} />{dockLabels[t]}</button>)}
@@ -2981,7 +3005,7 @@ export function App() {
     const inDock = dock && dockTabs.includes(id);
     if (inDock && id !== dockActive) return null;
     const tourId = id === "select" ? "rail" : id === "years" ? "years" : id === "depth" ? "depth" : id === "station" ? "station" : id === "layers" ? "layers-card" : undefined;
-    return <Panel key={id} id={id} title={inDock ? dockTitle : titles[id]} icon={icons[id]} boxRef={mapBox} defaults={panelBox[id]} dock={docks[id]} collapsed={false} onCollapse={() => (isRail(id) ? toggleFold(id) : minCard(id as CardId))}
+    return <Panel key={id} id={id} title={inDock ? dockTitle : titles[id]} icon={icons[id]} boxRef={mapBox} defaults={panelBox[id]} dock={docks[id]} collapsed={false} onCollapse={() => (inDock ? collapseDock() : isRail(id) ? toggleFold(id) : minCard(id as CardId))}
       maximized={maxId === id} onMax={() => toggleMax(id)} onClose={isRail(id) ? undefined : closeCard[id as CardId]} actions={actions(id)} exportable={noExport(id) ? undefined : exportItems(id)}
       raised={topCard === id} onTouch={() => setTopCard(id)} onRect={id === "select" ? setSelectRect : undefined} avoid={docks[id] === "bottom" ? selectBox : undefined} autoHeight={id === "select" || id === "preview" || id === "station" || id === "timing" || id === "layers"} fullHeight={id === "select" && lean && !phone} minWidth={id === "select" ? 260 : 180} minHeight={id === "select" ? 200 : 100} data-tour={tourId}>{body(id)}</Panel>;
   };
@@ -3002,8 +3026,8 @@ export function App() {
     title: dtWant ? "the difference from the 1993–2013 normal by depth and cruise season, under the current filters" : `no depth × time anomaly for this pick — ${dtEmpty({ realm: sel.realm, cast: isCast, anomAvail, anomWhyNot, rows: null }) ?? ""}`,
     label: <><b>Anomaly</b> depth × time</>, onRestore: () => toggleFold("depthtime") };
   const pillYears: [number, number] = phytoOn ? [phyto.f.from, phyto.f.to] : years; // the pooled samples have their own span
-  const bottomPills: EdgePill[] = [...(folded("years") ? [{ id: "years", icon: "ui-years", "data-tour": "years", title: "open the years", label: <><b>Time</b> {pillYears[0]}–{pillYears[1]}{!phytoOn && <Sparkline values={yearsSpark} />}</>, onRestore: () => toggleFold("years") } as EdgePill] : []),
-    ...(dock && folded("preview") ? [{ id: "preview", icon: "ui-data", title: "open the download preview", label: <b>Data preview</b>, onRestore: () => toggleFold("preview") } as EdgePill] : []),
+  const bottomPills: EdgePill[] = [...(folded("years") ? [{ id: "years", icon: "ui-years", "data-tour": "years", title: "open the years", label: <><b>Time</b> {pillYears[0]}–{pillYears[1]}{!phytoOn && <Sparkline values={yearsSpark} />}</>, onRestore: () => restoreDock("years") } as EdgePill] : []),
+    ...(dock && folded("preview") ? [{ id: "preview", icon: "ui-data", title: "open the download preview", label: <b>Data preview</b>, onRestore: () => restoreDock("preview") } as EdgePill] : []),
     ...(folded("depthtime") && sel.realm === "env" && !phytoOn ? [dtPill] : []), ...minimized(["section", "cruise"])];
   const lensStrip = <div className="lens-strip" data-tour="lens-strip"><LensPicker lens={sel.lens} onLens={onLens} /></div>;
   const closeSheet = () => { const pnl = sheet.panel; if (pnl === "depthtime") setSelRaw((s) => (s.hide.includes("depthtime") ? s : { ...s, hide: [...s.hide, "depthtime"] })); if (pnl === "station") setSel({ station: null }); else if (pnl === "timing") setAdvanced(false); else if (pnl === "layers") setLayersOpen(false); else if (pnl === "section" || pnl === "cruise") setMinCards((m) => ({ ...m, [pnl]: true })); setSheet({ panel: "select", detent: "peek" }); };
@@ -3041,7 +3065,7 @@ export function App() {
       const extras = stationUp || (cardOpen.timing && !minCards.timing) || (cardOpen.layers && !minCards.layers);
       const r0 = Math.max(150, rightBand);
       return lean ? (extras ? { left, right } : { left: left + r0 - 110, right: r0 }) : { left, right }; };
-  const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
+  const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence minHex={minHex} lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
     found={both} foundKey={foundView} sectionCruiseItems={sectionCruiseItems} cruiseItems={cruiseItems} stageBoxes={stageBoxes} stageLabel={stageLabel} cruiseStage={viewStg ? { label: viewStg.label, title: `the release's data_stage for ${short(viewStg.dataset_key)} on this cruise: ${viewStg.stage}` } : null} lines={lines} layerNames={layerNames} regionName={regionName} areaText={area ? areaWord(area) : null} stages={stages} denRows={(d) => denInfo(d).rows} defaultDen={(s) => defaultDen(picker, s)}
     years={years} yearMax={yearMax} hasDepthAxis={depthAvail || noneLeft} hasClim={hasClim(catalog)} anomAvail={anomAvail} climBase={climBase} seasonOk={climSeason} climWindow={climWindow} datasetsInSlice={datasetsInSlice} onSources={openSources} sources={(showV2 && var2Ds.length ? var2Ds : viewDatasetKeys).map((dk) => { const d = dsRow(dk) as any, raw = (d?.link_data_source as string) || (d ? doiUrl(d) : ""); return { key: dk, name: d ? dsName(d) : short(dk), long: d ? dsLongName(d) : short(dk), url: raw || datasetPageUrl(dk), raw: !!raw }; })} dsOn={dsOn} toggleDataset={toggleDataset} dsColor={dsColor} short={short}
     subject={showV2 ? var2Label : subject} subjectSci={!showV2 && subjectSci} derived={derivedNote} countWord={countWord} unit={preSlice ? "root samples" : showV2 ? (var2Unit && var2Unit !== var2Label ? var2Unit : "") : (legendUnit ?? unitLabel)} domain={sectionBlank ? null : [`${legendClippedLow ? "≤ " : ""}${legendFmt(legendDomain[0])}`, `${legendClipped ? "≥ " : ""}${legendFmt(legendDomain[1])}`]} scaleNote={scaleNote} canRescale={canRescale} bar={rampCss(rampId)} count={showV2 ? hex2Rows.reduce((k: number, r: any) => k + Number(r.n), 0) : inView} countLabel={countLabel} status={status} ready={sliceCurrent && viewCount?.slice === sliceKey && !status.endsWith("…")} seaFloor={seaFloorOn}
