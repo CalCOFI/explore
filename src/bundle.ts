@@ -10,6 +10,7 @@ import { citationMd } from "./cite";
 // the SQL the view ran against the release's URLs, and the R / Python that runs it: pure, in reproduce.ts
 import { copyAs, isCast, lensOwnSql, pyBody, rBody, resolvedSql, whereSql, type ReproCtx, rowsOf } from "./reproduce";
 import { stageWords } from "./stages";
+import { RES_KM } from "./state";
 import { keptColumns, type ColumnPick } from "./previewcols";
 export { saveBlob, copyAs, resolvedSql, lensOwnSql };
 
@@ -56,7 +57,7 @@ const DICT: Record<string, string> = {
   density_per_km2: "count per km² of sea surveyed (seabird and mammal transects: count ÷ transect length × strip width); blank for other datasets and for a transect with no area", effort_class: "what the row can be standardized to",
   hex7: "H3 hexagon cell at resolution 7, as an integer (internal)", cruise_month: "the cruise's month (its median cast month)",
   season_year: "the season's year (December counts toward the next winter)",
-  hex: "the map's hexagon this row falls in (H3 index)", hex_size_km: "that hexagon's size, km",
+  hex: "the map's hexagon this row falls in (H3 index)", hex_width_km: "that hexagon's approximate width across, km",
   hex_mean: "mean of the map's value in this hexagon (map's units)", hex_median: "median of the map's value in this hexagon", hex_n: "records in this hexagon (for a species: its catch records — the zero-filled tows are in the mean, not in this count)",
   station_mean: "mean of the map's value at this station (map's units)", station_median: "median of the map's value at this station", station_n: "records at this station (for a species: its catch records — the zero-filled tows are in the mean, not in this count)",
   region: "the boundary layer (e.g. Marine Protected Areas)", region_name: "the region within it this sample falls in; a sample in two overlapping regions is one row per region",
@@ -68,7 +69,6 @@ export const describeCol = (c: string, unit: string) => {
   const d = DICT[c] ?? "";
   return d.replace("(map's units)", unit ? `(${unit})` : "");
 };
-const HEX_KM: Record<number, string> = { 3: "60", 4: "23", 5: "8.5", 6: "3.2", 7: "1.2" };
 /** the rows behind the view, with the view's own grouping on every row (Betty 2026-11-10: one plain CSV should hold what a
  *  person needs — no second file): the hexagon at the chosen size (Hexagon), the station (Stations / Contours) or the region
  *  (a boundary layer in play), each with the mean, median and count the map shows for that group. The group's numbers are
@@ -88,7 +88,7 @@ const viewRows = (where: string, ctx: ReproCtx, rc: RegionCols | null | undefine
     sel.push("tx.scientific_name", "tx.common_name");
   }
   if (hexE) {
-    sel.push(`CASE WHEN f.hex7 IS NOT NULL THEN ${hexE.replace(/\bhex7\b/g, "f.hex7")} END AS hex`, `CASE WHEN f.hex7 IS NOT NULL THEN '${HEX_KM[ctx.sel.res] ?? ""}' END AS hex_size_km`);
+    sel.push(`CASE WHEN f.hex7 IS NOT NULL THEN ${hexE.replace(/\bhex7\b/g, "f.hex7")} END AS hex`, `CASE WHEN f.hex7 IS NOT NULL THEN '${RES_KM[ctx.sel.res]?.replace(/[~ km]/g, "") ?? ""}' END AS hex_width_km`);
     stats("hex", hexE, `slice WHERE hex7 IS NOT NULL AND ${statsWhere}`, `CASE WHEN f.hex7 IS NOT NULL THEN ${hexE.replace(/\bhex7\b/g, "f.hex7")} END`);
   } else if (lens === "station" || lens === "contour") stats("station", "grid_key", `slice WHERE grid_key IS NOT NULL AND ${statsWhere}`, "f.grid_key");
   if (rc) {
@@ -100,7 +100,7 @@ const viewRows = (where: string, ctx: ReproCtx, rc: RegionCols | null | undefine
   // the second variable: its mean and count in the same hexagon as the row (the hexagon at the map's size, named on the row)
   if (v2) {
     const fx = `CASE WHEN f.hex7 IS NOT NULL THEN ${v2.hex.replace(/\bhex7\b/g, "f.hex7")} END`;
-    if (!hexE) sel.push(`${fx} AS hex`, `CASE WHEN f.hex7 IS NOT NULL THEN '${v2.km}' END AS hex_size_km`);
+    if (!hexE) sel.push(`${fx} AS hex`, `CASE WHEN f.hex7 IS NOT NULL THEN '${v2.km}' END AS hex_width_km`);
     const nm = v2.key.replace(/[^A-Za-z0-9]+/g, "_").toLowerCase();
     joins.push(`LEFT JOIN (SELECT ${v2.hex} AS k, avg(value) AS mean, count(obs_id) AS n FROM slice2 WHERE hex7 IS NOT NULL AND ${v2.where} GROUP BY 1) v2 ON v2.k = ${fx}`);
     sel.push(`v2.mean AS ${nm}_hex_mean`, `v2.n AS ${nm}_hex_n`);
@@ -172,7 +172,7 @@ export async function buildBundle(ctx: BundleCtx): Promise<{ blob: Blob; name: s
     `quality: qual_ok (calcofi4r::cc_qual_ok_sql) · years ${sel.months ? `${sel.years[0]}-${String(sel.months[0]).padStart(2, "0")} to ${sel.years[1]}-${String(sel.months[1]).padStart(2, "0")} (month-resolved)` : `${sel.years[0]}–${sel.years[1]}`}${sel.q?.length && sel.q.length < 4 ? ` · quarters ${sel.q.join(", ")}` : ""}${cast ? "" : ` · depth band ${sel.depth[0]}–${sel.depth[1]} m`}`,
     ...(own.length ? [`the observations are the view's own: ${own.join(" AND ")}, as on the screen`] : []),
     `lens: ${sel.lens}${sel.lens === "hex" ? ` (H3 res ${ctx.hexRes})` : ""}${sel.lens === "region" ? ` (layer ${sel.layer}; membership = sample_spatial, exact per root sample)` : ""}${sel.cruise ? ` · cruise ${sel.cruise}` : ""}${sel.lens === "section" ? ` · line ${sel.line}` : ""}${sel.lens === "contour" ? ` (surface: ${sel.interp} over the station summary; ${sel.surface}; the CSV is the station table the surface interpolates)` : ""}`,
-    ...(ctx.var2Cols ? [`added variable: ${ctx.var2Cols.key}, matched by hexagon (${ctx.var2Cols.km} km): its mean and count in the row's hexagon, same years, seasons, area and depth band`] : []),
+    ...(ctx.var2Cols ? [`added variable: ${ctx.var2Cols.key}, matched by hexagon (about ${ctx.var2Cols.km} km across): its mean and count in the row's hexagon, same years, seasons, area and depth band`] : []),
     ...(ctx.regionCols ? [`regions: ${ctx.regionCols.layer}${ctx.regionCols.names?.length ? ` (${ctx.regionCols.names.join("; ")})` : " (every region of the layer)"}; each observation row carries region and region_name (one row per region a sample falls in)`] : []),
     ...(obs.left.length ? [`columns left out of data/observations (empty here, or unticked in the Data preview): ${obs.left.join(", ")}`] : []),
     `observation rows: ${nObs.toLocaleString()}${nFilled ? ` (+ ${nFilled.toLocaleString()} zero-filled tows, obs_id NULL)` : ""}${nObs + nFilled > 300000 ? " (CSV omitted above 300,000 rows; parquet included)" : ""}`,

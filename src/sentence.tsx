@@ -17,6 +17,7 @@ const fmtN = (v: number) => v.toLocaleString();
 export const Q_LABEL = SEASON_WORD;
 
 export interface SentenceCtx {
+  minHex?: number;            // the finest hexagon on offer (state.ts finestRes)
   sel: Sel; setSel: (patch: Partial<Sel>) => void; onLens: (l: Lens) => void;
   organismItems: PickerItem[]; organismGroups: GroupOpt[]; variableItems: PickerItem[]; variableGroups: GroupOpt[];
   sectionCruiseItems: PickerItem[]; cruiseItems: PickerItem[]; lines: number[];
@@ -139,7 +140,7 @@ export function Sentence(c: SentenceCtx) {
   const statMenu = () => <ChipMenu label={STAT_WORD[sel.stat]} title="the summary statistic" items={(["mean", "med", "n"] as Stat[]).map((k) => ({ label: STAT_LABEL[k], selected: k === sel.stat, onSelect: () => setSel({ stat: k }) }))} />;
   const denMenu = () => <ChipMenu label={sel.den ? DEN_LABEL[sel.den] : "…"} title="how counts are standardized" items={(["per_10m2", "per_1000m3", "per_km2", "raw"] as Den[]).map((d) => ({ label: DEN_LABEL[d], hint: DEN_HOW[d], disabled: c.denRows(d) === 0, selected: d === sel.den, onSelect: () => setSel({ den: d }) }))} />;
   const lensMenu = (label: string) => <ChipMenu label={label} icon={LENS_ICON[sel.lens]} title="how the observations are gathered on the map" items={LENSES.map((l) => ({ label: LENS_SHORT[l], icon: LENS_ICON[l], hint: LENS_DESC[l], selected: l === sel.lens, onSelect: () => c.onLens(l) }))} />;
-  const resMenu = () => <ChipMenu label={RES_KM[sel.res]} title="hexagon size" items={[3, 4, 5, 6, 7].map((r) => ({ label: RES_KM[r], hint: `H3 resolution ${r}`, selected: r === sel.res, onSelect: () => setSel({ res: r }) }))} />;
+  const resMenu = () => <ChipMenu label={RES_KM[sel.res]} title="hexagon size" items={[3, 4, 5, 6, 7].filter((r) => r <= (c.minHex ?? 7)).map((r) => ({ label: `${RES_KM[r]} across`, hint: `H3 resolution ${r}`, selected: r === sel.res, onSelect: () => setSel({ res: r }) }))} />;
   const interpMenu = () => <ChipMenu label={INTERP_WORD[sel.interp]} title="the interpolator" items={INTERPS.map((m) => ({ label: INTERP_LABEL[m], hint: INTERP_HOW[m], selected: m === sel.interp, onSelect: () => setSel({ interp: m }) }))} />;
   const surfaceMenu = () => <ChipMenu label={SURFACE_WORD[sel.surface] || "the statistic itself"} title="which surface is drawn" items={SURFACES.map((s) => ({ label: SURFACE_LABEL[s], disabled: s === "se" && sel.interp === "idw", selected: s === sel.surface, onSelect: () => setSel({ surface: s }) }))} />;
   const grainMenu = () => <ChipMenu label={sel.interp === "tps" ? "the station grid" : sel.grain === "site" ? "every site" : "the station grid"} title="the points the surface is fitted to" items={(["site", "station"] as Grain[]).map((g) => ({ label: GRAIN_LABEL[g], hint: GRAIN_HOW[g], disabled: g === "site" && sel.interp === "tps", selected: g === (sel.interp === "tps" ? "station" : sel.grain), onSelect: () => setSel({ grain: g }) }))} />;
@@ -197,7 +198,7 @@ export function Sentence(c: SentenceCtx) {
   if (sel.realm === "bio" && !c.found) { w(" "); chip("den", sel.den ? DEN_LABEL[sel.den] : "…", denMenu); }
   w(" ");
   if (sel.lens === "station") chip("lens", "at each station", () => lensMenu("at each station"));
-  else if (sel.lens === "hex") { chip("lens", "in hexagons", () => lensMenu("in hexagons")); w(" of "); chip("res", RES_KM[sel.res], resMenu); }
+  else if (sel.lens === "hex") { chip("lens", "in hexagons", () => lensMenu("in hexagons")); w(" of "); chip("res", RES_KM[sel.res], resMenu); w(" across"); }
   else if (sel.lens === "contour") { chip("lens", "as a contoured surface", () => lensMenu("as a contoured surface")); w(" by "); chip("interp", INTERP_WORD[sel.interp], interpMenu); w(" over "); chip("grain", sel.interp === "tps" ? "the station grid" : sel.grain === "site" ? "every site" : "the station grid", grainMenu); if (sel.surface !== "value" || c.open) { w(", showing "); chip("surface", SURFACE_WORD[sel.surface] || "the statistic itself", surfaceMenu); } }
   else if (sel.lens === "cruise") { chip("lens", "along a cruise track", () => lensMenu("along a cruise track")); w(": "); chip("cruise", cruiseLabel(c.cruiseItems), () => cruiseChip(c.cruiseItems, "ts-cruise")); stageMark(); }
   else if (sel.lens === "region") { chip("lens", "within regions", () => lensMenu("within regions")); w(": "); chip("layer", shownName(sel.layer), layerMenu); }
