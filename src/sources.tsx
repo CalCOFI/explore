@@ -13,7 +13,7 @@ import type { Row } from "./engine";
 import type { Catalog } from "./release";
 import type { Coverage } from "./App";
 import {
-  CC_FRONT_DOOR, citationOf, citationText, contactHref, datasetPageUrl, doiUrl, dsLongName, dsName,
+  agreementUrl, CC_FRONT_DOOR, citationOf, citationText, contactHref, datasetPageUrl, doiUrl, dsLongName, dsName,
   licenseLabel, licenseUrl, NO_CITATION, providerShort, releaseCitation,
 } from "./cite";
 
@@ -88,8 +88,9 @@ export function SourcesModal(p: {
   const minorLinks = (d: Row) => {
     const seen = new Set<string>(), out: { label: string; href: string; tip: string }[] = [];
     const add = (label: string, href: string | null | undefined, tip: string) => { if (href && !seen.has(href)) { seen.add(href); out.push({ label, href, tip }); } };
-    add("CalCOFI.io dataset page ↗", datasetPageUrl(d.dataset_key), "CalCOFI's own page for this dataset (calcofi.io): what it holds, its variables, how it was processed");
+    add("About this dataset ↗", datasetPageUrl(d.dataset_key), "CalCOFI's own page for this dataset (calcofi.io): what it holds, its variables, how it was processed");
     add("Original data source ↗", d.link_data_source, "the data provider's own copy of the original, unprocessed files");
+    add("Data sharing agreement ↗", agreementUrl(d), "the provider's terms for using this dataset: how to cite it and acknowledge it");
     add("calcofi.org page ↗", d.link_calcofi_org, "this dataset's page on the CalCOFI program website, calcofi.org");
     add("DOI", doiUrl(d), "the dataset's DOI");
     add("Contact", contactHref(d), "write to the people who curate this dataset");
