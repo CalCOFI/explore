@@ -32,3 +32,25 @@ export function stepYears(years: [number, number], dir: -1 | 1, first: number, l
   if (na < first) { na = first; nb = Math.min(last, first + w - 1); }
   return [na, nb];
 }
+
+/** what the two year boxes read when the picked data covers `data`: the window cut to those years — a window carried
+ *  over from another pick (2019–2023 over data from 2022 only) reads 2022–2022. A window that misses the data
+ *  altogether stays as it is, so the boxes still name the filter that emptied the view */
+export function yearsInData(years: [number, number], data: [number, number] | null): [number, number] {
+  if (!data) return years;
+  const a = Math.max(years[0], data[0]), b = Math.min(years[1], data[1]);
+  return a <= b ? [a, b] : years;
+}
+
+/** was the number typed outside [min, max], so the box will snap it to the nearest end? */
+export function snaps(text: string, min: number, max: number): boolean {
+  const v = commitNum(text, min, max);
+  return v != null && v !== +text.trim();
+}
+
+/** the line shown when a typed year snaps: why it did. "This selection", not "this dataset" — a season or area
+ *  filter narrows the years too */
+export function yearsNote(data: [number, number] | null): string | null {
+  if (!data) return null;
+  return data[0] === data[1] ? `This selection has data from ${data[0]} only` : `This selection has data from ${data[0]} to ${data[1]}`;
+}

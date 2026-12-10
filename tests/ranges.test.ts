@@ -1,6 +1,6 @@
 // the Refine panel's number boxes and year steps (explore#26, #27) — src/ranges.ts
 import { describe, expect, it } from "vitest";
-import { commitNum, ordered, stepYears, yearComplete } from "../src/ranges";
+import { commitNum, ordered, stepYears, yearComplete, yearsInData, yearsNote, snaps } from "../src/ranges";
 import { parseYears } from "../src/state";
 
 describe("commitNum — what a number box commits", () => {
@@ -33,4 +33,23 @@ describe("parseYears — a shared link's years=", () => {
   it("a single year reopens as that year, not all years (years=1973-1973)", () => expect(parseYears("1973-1973")).toEqual({ years: [1973, 1973], months: null }));
   it("a range, either order", () => { expect(parseYears("1974-1987").years).toEqual([1974, 1987]); expect(parseYears("1987-1974").years).toEqual([1974, 1987]); });
   it("month-resolved", () => expect(parseYears("2015-04:2016-10")).toEqual({ years: [2015, 2016], months: [4, 10] }));
+});
+
+describe("yearsInData — the year boxes stay inside the picked data's years", () => {
+  it("cuts a wider window to the data", () => expect(yearsInData([2019, 2023], [2022, 2022])).toEqual([2022, 2022]));
+  it("leaves a window inside the data alone", () => expect(yearsInData([1990, 2000], [1951, 2023])).toEqual([1990, 2000]));
+  it("keeps a window that misses the data, so the filter still reads", () => expect(yearsInData([1990, 2000], [2022, 2022])).toEqual([1990, 2000]));
+  it("changes nothing before the data's years are known", () => expect(yearsInData([1949, 2023], null)).toEqual([1949, 2023]));
+  it("a typed year outside the data lands on the nearest one in it", () => expect(commitNum("2019", 2022, 2022)).toBe(2022));
+});
+
+describe("yearsNote — why the year boxes stop where they do", () => {
+  it("one year", () => expect(yearsNote([2022, 2022])).toBe("This selection has data from 2022 only"));
+  it("a range", () => expect(yearsNote([1951, 2023])).toBe("This selection has data from 1951 to 2023"));
+  it("nothing until the years are known", () => expect(yearsNote(null)).toBeNull());
+});
+
+describe("snaps — when the note shows", () => {
+  it("a year outside the data", () => { expect(snaps("2019", 2022, 2022)).toBe(true); expect(snaps("2030", 1951, 2023)).toBe(true); });
+  it("not for a year inside it, or text that is no year yet", () => { expect(snaps("2022", 2022, 2022)).toBe(false); expect(snaps("1990", 1951, 2023)).toBe(false); expect(snaps("", 2022, 2022)).toBe(false); });
 });

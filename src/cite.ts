@@ -44,8 +44,10 @@ export const LICENSE_URL: Record<string, string> = {
 };
 const s = (v: any): string => (v == null ? "" : String(v).trim());
 export const licenseLabel = (d: Row) => { const l = s(d.license); return l ? LICENSE_LABEL[l] ?? l : ""; };
+/** a provider's data sharing agreement, when the dataset's `license_url` points at one (Farallon: the PDF) and not at the licence's own page */
+export const agreementUrl = (d: Row) => { const u = s(d.license_url); return /agreement/i.test(u) ? u : ""; };
 /** the licence's own page: the dataset's `license_url` (WS-A0) first, else the registry's for a known id */
-export const licenseUrl = (d: Row) => s(d.license_url) || LICENSE_URL[s(d.license)] || "";
+export const licenseUrl = (d: Row) => (agreementUrl(d) ? "" : s(d.license_url)) || LICENSE_URL[s(d.license)] || "";
 export const doiUrl = (d: Row) => { const x = s(d.doi); return !x ? "" : /^https?:/.test(x) ? x : `https://doi.org/${x.replace(/^doi:/i, "")}`; };
 /** a contact is a URL or an email; both reach the provider, so both become an href */
 export const contactHref = (d: Row) => { const c = s(d.contact); return !c ? "" : /^(https?:|mailto:)/.test(c) ? c : c.includes("@") ? `mailto:${c}` : `https://${c}`; };
@@ -96,6 +98,7 @@ export function citationText(d: Row): string {
   if (s(d.doi)) out.push(`  DOI: ${doiUrl(d)}`);
   const lic = licenseLabel(d);
   if (lic) out.push(`  Licence: ${lic}${licenseUrl(d) ? ` (${licenseUrl(d)})` : ""}`);
+  if (agreementUrl(d)) out.push(`  Data sharing agreement: ${agreementUrl(d)}`);
   if (s(d.pi_names)) out.push(`  PIs: ${s(d.pi_names)}`);
   if (s(d.acknowledgement)) out.push(`  Acknowledgement: ${s(d.acknowledgement)}`);
   if (s(d.contact)) out.push(`  Contact: ${s(d.contact)}`);
