@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { IconButton, Menu, NumInput, YearRange, useAnchor, type MenuItem } from "./ui";
+import { yearsInData, yearsNote } from "./ranges";
 import { shownName } from "./spatial_registry";
 import { Picker, type PickerItem, type GroupOpt } from "./picker";
 import { CLIM_MIN_CRUISES, SEASON_CODE, SEASON_WORD, baselineWord, cruiseMonth, type ClimBase } from "./anomaly";
@@ -25,10 +26,11 @@ export interface SentenceCtx {
   cruiseStage?: { label: string; title: string } | null; layerNames: string[]; regionName: string | null;
   // life stages ticked and added together (src/stages.ts): the stage chip opens these boxes and reads this label
   stageBoxes?: ReactNode; stageLabel?: string;
+  detOnly?: boolean; // eDNA detections only: no statistic or denominator to pick
   found?: boolean; foundKey?: boolean; // eggs and larvae both ticked: found / not found; foundKey = the map shows just those two colours
   stages: [string | null, number][]; denRows: (d: Den) => number; defaultDen: (stage: string | null) => Den;
   areaText: string | null; // the Area filter's clause (src/area.ts areaWord), null = everywhere (explore#20)
-  years: [number, number]; yearMax: number; hasDepthAxis: boolean; hasClim: boolean; climWindow: [number, number] | null;
+  years: [number, number]; yearMax: number; dataYears?: [number, number] | null; hasDepthAxis: boolean; hasClim: boolean; climWindow: [number, number] | null;
   // the anomaly (anomaly.ts): a baseline exists for this variable; the one in force; whether the release carries the season
   anomAvail?: boolean; climBase?: ClimBase; seasonOk?: boolean | null;
   cruiseMonthOf?: (k: string | null | undefined) => number | null; // the cruise's month (its median cast month where the release carries it; App.tsx)
@@ -96,6 +98,7 @@ export function DerivedBody(p: { d: DerivedNote }) {
 type Part = string | { key: string; text: ReactNode; control?: () => ReactNode; bold?: boolean; title?: string };
 
 export function Sentence(c: SentenceCtx) {
+  const [snapped, setSnapped] = useState(false); // a typed year snapped to the data's years: say why
   const { sel, setSel } = c;
   // lean: the title card is centred and can be dragged anywhere (grab any empty part of it; double-click it to re-centre)
   const card = useRef<HTMLDivElement>(null);
@@ -158,7 +161,8 @@ export function Sentence(c: SentenceCtx) {
     { label: `the difference from the ${normalWord("month")}`, hint: "red above normal, blue below; no baseline is blank, never 0", selected: sel.anom && base === "month", onSelect: () => setSel({ anom: true, base: "month" }) },
     { label: `the difference from the ${normalWord("season")}`, hint: c.seasonOk === false ? "this release's climatology has no seasonal baseline (calcofi4db 4.24.0+)" : "the cruise's season: Dec–Feb, Mar–May, Jun–Aug, Sep–Nov", disabled: c.seasonOk === false, selected: sel.anom && base === "season", onSelect: () => setSel({ anom: true, base: "season" }) }]} />;
   const yearsPop = () => <ChipPop label={yearsWord} icon="ui-years" title="the year range · or drag on the Years panel">
-    <div className="row"><YearRange years={c.years} first={1949} last={c.yearMax} width={62} onChange={(y) => setSel({ years: [y[0], y[1] >= c.yearMax ? YEAR_OPEN : y[1]], months: null })} /></div>
+    <div className="row"><YearRange years={yearsInData(c.years, c.dataYears ?? null)} first={c.dataYears?.[0] ?? 1949} last={c.dataYears?.[1] ?? c.yearMax} width={62} onSnap={setSnapped} onChange={(y) => setSel({ years: [y[0], y[1] >= c.yearMax ? YEAR_OPEN : y[1]], months: null })} /></div>
+    {snapped && c.dataYears && <div className="hint snap-note" role="status"><Icon name="ui-about" /><span>{yearsNote(c.dataYears)}</span></div>}
     <div className="row"><button type="button" className="pill act" onClick={() => setSel({ years: [1949, YEAR_OPEN], months: null })}>all years</button><span className="hint">or drag on the Years panel{sel.months ? " · month edges from the brush" : ""}</span></div>
   </ChipPop>;
   const seasonPop = () => <ChipPop label={seasonWord} icon="ui-calendar" title="season: keep only these seasons (a cruise's season, by its median cast month)" width={240}>
@@ -193,8 +197,9 @@ export function Sentence(c: SentenceCtx) {
   if (derived) { w(" ("); chip("derived", derived.word, () => <ChipPop label={derived.word} icon="ui-about" title={derived.tip} width={340}><DerivedBody d={derived} /></ChipPop>, false, derived.tip); w(")"); }
   if (sel.realm === "bio") { w(" "); chip("stage", c.stageBoxes ? c.stageLabel ?? "" : sel.stage ?? "all life stages", stageMenu); }
   if (c.found) { w(", "); chip("stat", c.foundKey ? "where found" : "share of samples where found"); } // egg and larva ticked: no statistic to pick
+  else if (c.detOnly) { w(", the "); chip("stat", "number of detections"); }
   else { w(", the "); chip("stat", STAT_WORD[sel.stat], statMenu); }
-  if (sel.realm === "bio" && !c.found) { w(" "); chip("den", sel.den ? DEN_LABEL[sel.den] : "…", denMenu); }
+  if (sel.realm === "bio" && !c.found && !c.detOnly) { w(" "); chip("den", sel.den ? DEN_LABEL[sel.den] : "…", denMenu); }
   w(" ");
   if (sel.lens === "station") chip("lens", "at each station", () => lensMenu("at each station"));
   else if (sel.lens === "hex") { chip("lens", "in hexagons", () => lensMenu("in hexagons")); w(" of "); chip("res", RES_KM[sel.res], resMenu); }

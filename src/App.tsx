@@ -30,7 +30,7 @@ import { Icon } from "./icons";
 import { cellToLatLng } from "h3-js";
 import { Picker, type PickerItem, type GroupOpt } from "./picker";
 import { Menu, Group, NumInput, YearRange, YearSlider } from "./ui";
-import { ordered, yearComplete } from "./ranges";
+import { ordered, yearComplete, yearsInData, yearsNote } from "./ranges";
 import { parseGridKey } from "./gridkey";
 import { areaLabel, lineKeys, lineItemsOf, linesArea, polyFeature, simplifyPath, parseArea, areaSql, areaToUrl, areaWord, boxFeature, featuresBbox, pickedArea, regionOutline, regionsOfFeature, resolveArea, PATTERN_WORD, type Area } from "./area";
 import { RegionPicker } from "./regionpicker";
@@ -1357,6 +1357,13 @@ export function App() {
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [picker]);
   const stageRows = picker.filter((r) => (sel.realm === "env" || stageOn(r.life_stage)) && dsOn(r.dataset_key));
+  // the 2022 eDNA survey records detections only: a number of detections is the one summary it has
+  const detOnly = sel.realm === "bio" && stageRows.length > 0 && stageRows.every((r) => r.dataset_key === "calcofi_2022-edna");
+  const statBefore = useRef<Stat | null>(null);
+  useEffect(() => {
+    if (detOnly) { if (sel.stat !== "n") { statBefore.current = sel.stat; setSel({ stat: "n" }); } }
+    else if (statBefore.current && stageRows.length) { setSel({ stat: statBefore.current }); statBefore.current = null; }
+  }, [detOnly, sel.stat, stageRows.length]);
   // env pills: one per dataset (the picker rows are per dataset x stage x class x gear)
   const envPills = useMemo(() => { const m = new Map<string, { n: number; n_flagged: number }>(); for (const r of picker) { const c = m.get(r.dataset_key) ?? { n: 0, n_flagged: 0 }; c.n += r.n; c.n_flagged += r.n_flagged; m.set(r.dataset_key, c); } return [...m.entries()]; }, [picker]);
   // the datasets that hold THIS pick (a species: at the chosen life stage), most data first
@@ -1598,7 +1605,7 @@ export function App() {
     if (sel.realm === "bio") {
       const t = Number(r?.n_samples ?? n), word = t === 1 ? words.noun : `${words.noun}s`;
       const f = Number(r?.n_found ?? n);
-      return !sel.zeros ? `found in ${fmtN(t)} ${word}` : `found in ${fmtN(f)} of ${fmtN(t)} ${word}`;
+      return !sel.zeros || detOnly ? `found in ${fmtN(t)} ${word}` : `found in ${fmtN(f)} of ${fmtN(t)} ${word}`;
     }
     return isCast ? grainCount("cast", n) : `${fmtN(n)} ${n === 1 ? "observation" : "observations"}`;
   };
@@ -1789,12 +1796,20 @@ export function App() {
     if (ys.length) { const v: [number, number] = [Math.min(...ys), Math.max(...ys)]; lastYears.current = { key, ys: v }; return v; }
     return lastYears.current?.key === key ? lastYears.current.ys : null;
   }, [yearRows, sel.realm, sel.taxon, sel.var, sel.stage, sel.datasets]);
-  const yearsShown: [number, number] = !yearsSet && dataYears ? dataYears : years;
+  const yearsShown: [number, number] = !yearsSet && dataYears ? dataYears : yearsInData(years, dataYears);
+  // the years a box will take: only those the picked data covers (the whole record until that is known)
+  const [yearLo, yearHi]: [number, number] = dataYears ?? [1949, yearMax];
+  // set when a typed year snaps, so the note says why; keyed to the pick, so another pick starts without it
+  const snapKey = [sel.taxon, sel.var, yearLo, yearHi].join("|");
+  const [snappedFor, setSnappedFor] = useState<string | null>(null);
+  const onSnap = (s: boolean) => setSnappedFor(s ? snapKey : null);
+  const snapNote = snappedFor === snapKey ? yearsNote(dataYears) : null;
   const yearsSpark = useMemo(() => { const m = new Map(yearRows.map((r) => [r.year, r.n])); const out: number[] = []; for (let y = 1949; y <= yearMax; y++) out.push(m.get(y) ?? 0); return out; }, [yearRows, yearMax]);
   const nFilled = useMemo(() => picker.filter((r) => stageOn(r.life_stage) && dsOn(r.dataset_key)).reduce((a, r) => a + (r.n_filled ?? 0), 0), [picker, sel.stage, sel.datasets]);
   const zerosNote = sel.realm === "bio" && !sel.zeros ? " · zeros left out" : "";
   const legendUnit = sel.lens === "contour" && sel.surface === "n" ? "observations" : sel.lens === "contour" && (sel.surface === "y0" || sel.surface === "y1") ? "year" : undefined as string | undefined; // filled below once unitLabel exists
-  const unitLabel = both ? "share of samples with egg or larva" : sel.realm === "bio" ? (sel.den === "raw" ? "count" : sel.den === "per_10m2" ? "per 10 m²" : sel.den === "per_km2" ? "per km²" : "per 1000 m³") : (picker[0]?.units ?? sel.var);
+  const denWord = (d: Den) => (detOnly && d === "raw" ? "DNA detections" : DEN_LABEL[d]);
+  const unitLabel = both ? "share of samples with egg or larva" : detOnly ? "detections" : sel.realm === "bio" ? (sel.den === "raw" ? "count" : sel.den === "per_10m2" ? "per 10 m²" : sel.den === "per_km2" ? "per km²" : "per 1000 m³") : (picker[0]?.units ?? sel.var);
   const taxonRow = taxa.find((t) => t.taxon_key === sel.taxon);
   const legendTitle = preSlice ? "root samples · all datasets (coverage.json, before the engine is warm)" : foundView
     ? `Where found · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon} · ${stageLabel}${zerosNote}`
@@ -2108,7 +2123,7 @@ export function App() {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([group, names]) => ({ group, names: names.sort() }));
   }, [spatialLayers]);
   const regionName = sel.region ? (layerFeatures.find((f) => f.properties.spatial_key === sel.region)?.properties.name ?? sel.region) : null;
-  const stdWord = sel.den ? DEN_LABEL[sel.den] : "…";
+  const stdWord = sel.den ? denWord(sel.den) : "…";
   // what the active lens asks for, under its line: the hexagon size, the boundary layer, the line + cruise, the cruise
   // ── the anomaly control (the depth section, Hexagons, Contours): the checkbox, the month / season baseline toggle and —
   // on a map lens — what share of the observations in view had a baseline. Drawn where each lens's options already are.
@@ -2165,8 +2180,8 @@ export function App() {
         <button type="button" className="ds-c-sel wr-open" onClick={() => { if (!areaRegions) setAreaRegionMode(true); setRegionModalFor("lens"); setRegionModal(sel.layer); }} title="see each layer's regions on a map and choose">
           <span className="nm">{(() => { const d = spatialLayers.layers.find((x) => x.name === sel.layer); return d ? layerLabel(d) : sel.layer; })()}</span><Icon name="ui-down" size="0.85rem" />
         </button></div>
-      <div className="sum-row region-stat" hidden={both}><span>Each region shows the</span><StatPick label="summary statistic" value={stat} options={Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => setSel({ stat: k as Stat })} /></div>
-      {stat === "n" && sel.realm === "bio" && <div className="hint stat-note">{words.statNote}</div>}
+      <div className="sum-row region-stat" hidden={both}><span>Each region shows the</span><StatPick label="summary statistic" value={stat} options={detOnly ? [["n", "detections"]] : Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => setSel({ stat: k as Stat })} /></div>
+      {stat === "n" && sel.realm === "bio" && !detOnly && <div className="hint stat-note">{words.statNote}</div>}
       <div className="region-list">
         <div className="region-head" aria-hidden="true"><span>Region</span><span>{both ? "Found" : STAT_LABEL[stat]}</span><span title={countWord}>{countWord === "observations" ? "Obs" : countWord}</span></div>{regionRows.slice().sort((a, b) => b.n - a.n).slice(0, regAll ? undefined : 5).map((r) => <button type="button" key={r.spatial_key} className={`region-row${sel.region === r.spatial_key ? " on" : ""}`} title={`${r.spatial_name} · ${shownVal(statOf(r))} · ${fmtN(r.n)} observations`} onClick={() => setSel({ region: sel.region === r.spatial_key ? null : r.spatial_key })}><span className="nm">{String(r.spatial_name).replace(/ National Marine Sanctuary/i, "")}</span><span className="v">{shownVal(statOf(r))}</span><span className="n">{fmtN(r.n)}</span></button>)}
         {regionRows.length > 5 && <button type="button" className="linkish region-more" onClick={() => setRegAll((v) => !v)}>{regAll ? "Show fewer" : `Show all ${regionRows.length}`}</button>}</div>
@@ -2194,20 +2209,49 @@ export function App() {
   const lensAfter = lean && !phone && (sel.lens === "hex" || sel.lens === "contour"), lensOwns = lean && !phone && (sel.lens === "cruise" || sel.lens === "section"), lensInline = lean && !phone && (sel.lens === "cruise" || sel.lens === "section" || sel.lens === "region" || sel.lens === "hex" || sel.lens === "contour");
   const viewBlock = lensInline ? <Group title={sel.lens === "cruise" ? "Choose a cruise" : sel.lens === "section" ? "Pick a line and cruise" : sel.lens === "hex" ? "Hexagon settings" : sel.lens === "contour" ? "Contour settings" : "Compare regions"} icon={LENS_ICON[sel.lens]} className={`viewblock${sel.lens === "cruise" || sel.lens === "section" || sel.lens === "region" ? " step" : " no-title"}`}>{lensOptions}</Group> : null;
   const moreSummary = sel.realm === "bio"
-    ? `${STAT_LABEL[stat]} · ${stdWord} · ${sel.zeros ? "zeros counted" : "zeros left out"} · ${datasetsInSlice.length} dataset${datasetsInSlice.length === 1 ? "" : "s"} · sources`
+    ? `${STAT_LABEL[stat]} · ${stdWord} · ${detOnly ? "detections only" : sel.zeros ? "zeros counted" : "zeros left out"} · ${datasetsInSlice.length} dataset${datasetsInSlice.length === 1 ? "" : "s"} · sources`
     : `${STAT_LABEL[stat]} · ${datasetsInSlice.map(short).join(" + ") || "…"} · sources`;
   // the desktop lean panel has no "More options": Summary sits under View as, the datasets and the count settings under What
   const desk = lean && !phone;
-  const statSelect = <select aria-label="summary statistic" value={stat} onChange={(e) => setSel({ stat: e.target.value as Stat })}>{Object.entries(STAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>;
+  const statSelect = <select aria-label="summary statistic" value={stat} onChange={(e) => setSel({ stat: e.target.value as Stat })}>{(detOnly ? [["n", "number of detections"]] : Object.entries(STAT_LABEL)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>;
   const [denHow, setDenHow] = useState(false);
-  const denBlock = sel.realm === "bio" && !both && <div className="den open mo-sec">
+  const denBlock = sel.realm === "bio" && !both && (detOnly ? <div className="den open det-note mo-sec">
+    <div className="mo-h"><Icon name="ui-tune" size="0.95rem" />Counts shown as</div>
+    {/* the one unit this data has, drawn like the choices other datasets offer */}
+    <div className="den-list">
+      <label>
+        <input type="radio" name="den" checked readOnly />
+        <span><b>Positive detections only</b><span className="hint">1 detection = its DNA was found in 1 water sample</span></span>
+      </label>
+    </div>
+    <details open>
+      {/* reopening it scrolls the panel so the whole answer sits above the sticky download footer. On a click only:
+          a toggle handler would also fire for the open-by-default state and jump the panel when a species is picked */}
+      <summary onClick={(e) => {
+        const d = e.currentTarget.parentElement as HTMLDetailsElement;
+        if (d.open) return; // this click closes it
+        requestAnimationFrame(() => {
+          const box = d.closest<HTMLElement>(".lean-steps"), foot = box?.querySelector<HTMLElement>(".dl-foot");
+          if (!box || !foot) { d.scrollIntoView({ block: "nearest" }); return; }
+          const hidden = d.getBoundingClientRect().bottom - foot.getBoundingClientRect().top;
+          if (hidden > 0) box.scrollBy({ top: hidden + 8, behavior: "smooth" });
+        });
+      }}>How does this work?</summary>
+      <ul>
+        <li><Icon name="ui-drop" />Seawater from several depths is filtered</li>
+        <li><Icon name="ui-dna" />Short pieces of DNA are copied and read: one test for fish, one for whales and dolphins</li>
+        <li><Icon name="ui-search" />They are matched to known animals</li>
+      </ul>
+      <p>This is not a count of animals. DNA can drift, and no detection does not mean absent.</p>
+    </details>
+  </div> : <div className="den open mo-sec">
           <>
           <div className="mo-h"><Icon name="ui-tune" size="0.95rem" />Counts shown as</div>
           <div className="den-list">
             {(["per_10m2", "per_1000m3", "per_km2", "raw"] as Den[]).map((d) => { const i = denInfo(d); return i.rows === 0 ? null : ( // a unit this organism has no values in is not offered
               <label key={d}>
                 <input type="radio" name="den" checked={sel.den === d} onChange={() => setSel({ den: d })} />
-                <span><b>{DEN_LABEL[d]}</b><span className="hint">{DEN_SHORT[d]}</span>
+                <span><b>{denWord(d)}</b><span className="hint">{DEN_SHORT[d]}</span>
                   {/* "How these are calculated" opens the arithmetic right under each choice (Betty 2026-11-10: not a second list repeating the names) */}
                   {denHow && <span className="dm-how">{DEN_FORMULA[d] && <span className="f">{DEN_FORMULA[d]}</span>}{(() => {
                     const link = (dk: string) => { const row = dsRow(dk) as any, raw = (row?.link_data_source as string) || (row ? doiUrl(row) : ""); return <a key={dk} href={raw || datasetPageUrl(dk)} target="_blank" rel="noopener" title="this dataset's source and citation">{row ? dsLongName(row) : short(dk)}</a>; };
@@ -2227,7 +2271,7 @@ export function App() {
             <span className="info" tabIndex={0} title={words.tip}><Icon name="ui-about" size="0.95rem" /></span>
             <button type="button" role="switch" aria-checked={sel.zeros} aria-label="Include zeros" className={`tgl${sel.zeros ? " on" : ""}`} onClick={(e) => { holdInPlace(e.currentTarget, ".zeros-row .tgl"); setSel({ zeros: !sel.zeros }); }} title={words.tip}><i /></button>
           </div>
-        </div>;
+        </div>);
   const dsList = (() => {
           // the datasets for this pick, ONE shown at a time (never pooled; Betty 2026-11-10). Two sources of "other datasets":
           // the slice itself (a species, or a unified bottle + CTD variable) — a click filters to that dataset; and a measurement
@@ -2418,7 +2462,8 @@ export function App() {
   // ③ Refine: the years, the season, the depth band (only where a pick has a depth axis) and the datasets
   const refineTab = <>
     <Group title="Years" icon="ui-years">
-      <div className="row"><YearRange years={yearsShown} first={1949} last={yearMax} onChange={setYearWindow} /><button type="button" className="pill act" disabled={!yearsSet} onClick={() => setSel({ years: [1949, YEAR_OPEN], months: null })}>all years</button></div>
+      <div className="row"><YearRange years={yearsShown} first={yearLo} last={yearHi} onChange={setYearWindow} onSnap={onSnap} /><button type="button" className="pill act" disabled={!yearsSet} onClick={() => setSel({ years: [1949, YEAR_OPEN], months: null })}>all years</button></div>
+      {snapNote && <div className="hint snap-note" role="status"><Icon name="ui-about" /><span>{snapNote}</span></div>}
       <div className="hint">or drag on the Years panel{sel.months ? " · month edges from the brush" : ""}</div>
     </Group>
     <Group title="Season" icon="ui-calendar">
@@ -2697,11 +2742,12 @@ export function App() {
     {lensOwns && viewBlock}
     {heldSteps}
     {!lensOwns && <Group title="When" icon="ui-years" className="step opt when-group">
-      {yearsSet && <button type="button" className="linkish ys-reset" onClick={() => setSel({ years: [1949, YEAR_OPEN], months: null })}>Show all years</button>}
-      <YearSlider min={dataYears ? dataYears[0] : 1949} max={dataYears ? dataYears[1] : yearMax} value={yearsShown}
-        onCommit={(y) => { const lo = dataYears ? dataYears[0] : 1949, hi = dataYears ? dataYears[1] : yearMax; if (y[0] <= lo && y[1] >= hi) setSel({ years: [1949, YEAR_OPEN], months: null }); else setYearWindow(y); }}
-        left={<NumInput value={yearsShown[0]} min={1949} max={yearMax} width={58} label="first year" live={(t) => yearComplete(t, 1949, yearMax)} onCommit={(v) => setYearWindow(ordered(v, yearsShown[1]))} />}
-        right={<NumInput value={yearsShown[1]} min={1949} max={yearMax} width={58} label="last year" live={(t) => yearComplete(t, 1949, yearMax)} onCommit={(v) => setYearWindow(ordered(yearsShown[0], v))} />} />
+      {yearsSet && <button type="button" className="linkish ys-reset" onClick={() => { setSnappedFor(null); setSel({ years: [1949, YEAR_OPEN], months: null }); }}>Show all years</button>}
+      <YearSlider min={yearLo} max={yearHi} value={yearsShown}
+        onCommit={(y) => { if (y[0] !== yearsShown[0] || y[1] !== yearsShown[1]) setSnappedFor(null); if (y[0] <= yearLo && y[1] >= yearHi) setSel({ years: [1949, YEAR_OPEN], months: null }); else setYearWindow(y); }}
+        left={<NumInput value={yearsShown[0]} min={yearLo} max={yearHi} width={58} label="first year" onSnap={onSnap} live={(t) => yearComplete(t, yearLo, yearHi)} onCommit={(v) => setYearWindow(ordered(v, yearsShown[1]))} />}
+        right={<NumInput value={yearsShown[1]} min={yearLo} max={yearHi} width={58} label="last year" onSnap={onSnap} live={(t) => yearComplete(t, yearLo, yearHi)} onCommit={(v) => setYearWindow(ordered(yearsShown[0], v))} />} />
+      {snapNote && <div className="hint snap-note" role="status"><Icon name="ui-about" /><span>{snapNote}</span></div>}
       <div className="season-row sr-d"><span className="seg">{[1, 2, 3, 4].map((x) => { const on = !sel.q || sel.q.includes(x); return <button key={x} type="button" className={`sr-${["w", "s", "u", "f"][x - 1]}${on ? " on" : ""}`} aria-pressed={on} onClick={() => toggleQ(x)} title={`${on ? "Click to leave out" : "Click to include"} ${Q_LABEL[x - 1]} (the cruise's season, by its median cast month)`}><span className="sr-bar" /><span className="sr-n">{["Winter", "Spring", "Summer", "Fall"][x - 1]}</span><span className="sr-m">{["Dec–Feb", "Mar–May", "Jun–Aug", "Sep–Nov"][x - 1]}</span></button>; })}</span></div>
       <div className="cruise-pick">
         <Picker id="when-cruise" label="Cruise" value={sel.cruises?.length ? "Add another cruise…" : "Any cruise"} items={whenCruiseItems}
@@ -2760,20 +2806,20 @@ export function App() {
     </Group>}
     <ViewAs bio={sel.realm === "bio"} lens={sel.lens} onLens={onLens} nudge={offGridOnly ? "hex" : null} />
     <div className="depth-in-view">{depthStep}</div>
-    {desk && !both && sel.lens !== "region" && <div className="sum-row" data-tour="summary"><span>{sel.lens === "station" || sel.lens === "hex" ? `Each ${sel.lens === "station" ? "station" : "hexagon"} shows the` : "Summary:"}</span><StatPick label="summary statistic" value={stat} options={Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => setSel({ stat: k as Stat })} /></div>}
+    {desk && !both && sel.lens !== "region" && <div className="sum-row" data-tour="summary"><span>{sel.lens === "station" || sel.lens === "hex" ? `Each ${sel.lens === "station" ? "station" : "hexagon"} shows the` : "Summary:"}</span><StatPick label="summary statistic" value={stat} options={detOnly ? [["n", "detections"]] : Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => setSel({ stat: k as Stat })} /></div>}
     {/* "observations" counts records, not the zero-filled tows (Betty 2026-11-11: keep the word, add a note) */}
-    {desk && sel.lens !== "region" && stat === "n" && sel.realm === "bio" && <div className="hint stat-note">{words.statNote}</div>}
+    {desk && sel.lens !== "region" && stat === "n" && sel.realm === "bio" && !detOnly && <div className="hint stat-note">{words.statNote}</div>}
     {desk && denBlock}
     {/* the download's count (Betty 2026-11-11): every sample monitored leads, since a sample with no catch is data too, then
         how it splits ("40 samples" / "17 with a catch · 23 without"); with Only where found on, the samples
         in it ("17 samples with a catch"). A sample is one net (sql/slice_bio.sql sample_id), the unit the mean divides by. No row
         count: a net can hold two records of one taxon and stage, so rows can outnumber samples and read as a mismatch */}
-    <DownloadBar countInfo={sel.realm === "bio" && sliceKey && !noStage ? words.hover : undefined} count={noStage ? "Tick a life stage to download" : sliceKey ? (sel.realm === "bio" && countLabel && viewCount
+    <DownloadBar countInfo={sel.realm === "bio" && sliceKey && !noStage ? (detOnly ? words.hover.split(" Detected:")[0] : words.hover) : undefined} count={noStage ? "Tick a life stage to download" : sliceKey ? (sel.realm === "bio" && countLabel && viewCount
         ? (() => { const all = sel.zeros, k = all ? viewCount.n_samples : viewCount.n_found, w = words.count(k);
             // one line (Betty 2026-11-11): "40 samples · 17 with a catch · 23 without", or "17 samples · positive catches only"
             // only the samples bold (Betty 2026-11-11); the split after it in the regular weight
             const rest = all ? ` · ${words.split(viewCount.n_found, viewCount.n_samples - viewCount.n_found)}` : ` ${words.only(viewCount.n_samples - viewCount.n_found)}`;
-            return <>{w}<span style={{ fontWeight: 400 }}>{rest}</span></>; })()
+            return detOnly ? <>{words.count(viewCount.n_found)}<span style={{ fontWeight: 400 }}> with a detection</span></> : <>{w}<span style={{ fontWeight: 400 }}>{rest}</span></>; })()
         : countLabel ?? `${fmtN(inView)} ${countWord}`) : isErrStatus(status) ? plainStatus(status) : ""}
       onPreview={canPreview ? togglePreview : undefined} previewOn={previewOn} busy={bundling} disabled={!sliceKey || areaPending || noStage} onCsv={downloadCsv} onCite={openSources} onLink={() => { copyLink(); trackEvent("share", { kind: "link" }); }}
       onZip={download} onCopy={(k) => copy(k)} query={queryLink}
@@ -3041,9 +3087,9 @@ export function App() {
       const extras = stationUp || (cardOpen.timing && !minCards.timing) || (cardOpen.layers && !minCards.layers);
       const r0 = Math.max(150, rightBand);
       return lean ? (extras ? { left, right } : { left: left + r0 - 110, right: r0 }) : { left, right }; };
-  const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
+  const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence detOnly={detOnly} lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
     found={both} foundKey={foundView} sectionCruiseItems={sectionCruiseItems} cruiseItems={cruiseItems} stageBoxes={stageBoxes} stageLabel={stageLabel} cruiseStage={viewStg ? { label: viewStg.label, title: `the release's data_stage for ${short(viewStg.dataset_key)} on this cruise: ${viewStg.stage}` } : null} lines={lines} layerNames={layerNames} regionName={regionName} areaText={area ? areaWord(area) : null} stages={stages} denRows={(d) => denInfo(d).rows} defaultDen={(s) => defaultDen(picker, s)}
-    years={years} yearMax={yearMax} hasDepthAxis={depthAvail || noneLeft} hasClim={hasClim(catalog)} anomAvail={anomAvail} climBase={climBase} seasonOk={climSeason} climWindow={climWindow} datasetsInSlice={datasetsInSlice} onSources={openSources} sources={(showV2 && var2Ds.length ? var2Ds : viewDatasetKeys).map((dk) => { const d = dsRow(dk) as any, raw = (d?.link_data_source as string) || (d ? doiUrl(d) : ""); return { key: dk, name: d ? dsName(d) : short(dk), long: d ? dsLongName(d) : short(dk), url: raw || datasetPageUrl(dk), raw: !!raw }; })} dsOn={dsOn} toggleDataset={toggleDataset} dsColor={dsColor} short={short}
+    years={years} yearMax={yearMax} dataYears={dataYears} hasDepthAxis={depthAvail || noneLeft} hasClim={hasClim(catalog)} anomAvail={anomAvail} climBase={climBase} seasonOk={climSeason} climWindow={climWindow} datasetsInSlice={datasetsInSlice} onSources={openSources} sources={(showV2 && var2Ds.length ? var2Ds : viewDatasetKeys).map((dk) => { const d = dsRow(dk) as any, raw = (d?.link_data_source as string) || (d ? doiUrl(d) : ""); return { key: dk, name: d ? dsName(d) : short(dk), long: d ? dsLongName(d) : short(dk), url: raw || datasetPageUrl(dk), raw: !!raw }; })} dsOn={dsOn} toggleDataset={toggleDataset} dsColor={dsColor} short={short}
     subject={showV2 ? var2Label : subject} subjectSci={!showV2 && subjectSci} derived={derivedNote} countWord={countWord} unit={preSlice ? "root samples" : showV2 ? (var2Unit && var2Unit !== var2Label ? var2Unit : "") : (legendUnit ?? unitLabel)} domain={sectionBlank ? null : [`${legendClippedLow ? "≤ " : ""}${legendFmt(legendDomain[0])}`, `${legendClipped ? "≥ " : ""}${legendFmt(legendDomain[1])}`]} scaleNote={scaleNote} canRescale={canRescale} bar={rampCss(rampId)} count={showV2 ? hex2Rows.reduce((k: number, r: any) => k + Number(r.n), 0) : inView} countLabel={countLabel} status={status} ready={sliceCurrent && viewCount?.slice === sliceKey && !status.endsWith("…")} seaFloor={seaFloorOn}
     native={native} phone={phone} loading={plainStatus(status)} busy={busy || switching} open={sentenceOpen} onToggle={toggleSentence} countNote={lean && !preSlice && sel.realm === "bio" && denInfo(sel.den ?? "raw").excluded > 0 ? `${fmtN(denInfo(sel.den ?? "raw").excluded)} more observations are left out by the standardization` : null} extra={legendExtra}
     band={sentenceBand()} />);

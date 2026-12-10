@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Explorer: eDNA is shown as detections** (Betty, 2026-12-10). With only the 2022 eDNA survey picked, the one summary is
+  the number of detections, and "Counts shown as" reads "Positive detections only", with a "How does this work?" note,
+  open by default. `src/App.tsx`, `src/sentence.tsx`.
+
+- **Explorer: year boxes take only years the data has** (Betty, 2026-12-10). A typed year outside them snaps back, and a
+  line says which years the selection has. `src/ranges.ts`, `src/ui.tsx`.
+
 - About: the credits link to calcofi.io's "How we use AI" page (CalCOFI.github.io#56).
 
 - **Query Builder: one row per species or measurement in "Choose what to include"** (Betty, 2026-11-18, option D). A
