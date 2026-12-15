@@ -9,7 +9,7 @@ import { castVariables, derivedFamily, derivedTip, grainCount, grainWord, variab
 import { qualOkSQL } from "./qual";
 import { lineThreads, nearestSectionLine, resolveStation, sectionLines, type CrosswalkRow } from "./gridkey";
 import { effortPaths as toEffortPaths, effortSummary, type EffortPath, type EffortRow } from "./effort";
-import { lit, render, CRUISE_MONTH_SQL, AREA_SRC, cruiseSrcSql, cruiseFilterSql, djfSql, type Params } from "./sqltpl";
+import { lit, render, CRUISE_MONTH_SQL, areaSrcSql, cruiseSrcSql, cruiseFilterSql, djfSql, type Params } from "./sqltpl";
 import { scaleDomain, fmtSig, FULL_EXTENT, type ScaleDomain } from "./scale";
 import { buildLayers, MapView, quantileDomain, colorScale, type GridCell, type StatRow, type LayerInputs } from "./map";
 import { computeSurface, surfaceImage, isolines, niceLevels, joinSegments, labelPoints, thinLabels, cellToLonLat, cellValue, landMask, MASK_KM, type Surface as SurfaceResult } from "./contour";
@@ -253,6 +253,7 @@ export function App() {
     .then((r) => { const ok = Number(r[0]?.n) > 0; setBioNet(ok); return ok; })
     .catch((e) => { console.warn("obs_bio probe:", e.message); return false; }));
   const rootHex7Ref = useRef<Promise<boolean> | null>(null);
+  const areasRef = useRef<Promise<Params> | null>(null);
   // a `?station=` link resolved against this release's grid (gridkey.ts resolveStation): what the card says about it
   const [stationNote, setStationNote] = useState<{ key: string; note: string; warn: boolean } | null>(null);
   const [lineNote, setLineNote] = useState<string | null>(null); // a `?line=` with no section, and where it went instead
@@ -406,9 +407,13 @@ export function App() {
       return { root_src: q(REG.sample_root), root_net: netKey === "sample_key" ? "r.root_sample_key" : "r.root_id", root_hex7: hex7 ? "r.hex7" : "NULL::UBIGINT" };
     } catch (e: any) { console.warn("sample_root for the empty transects:", e.message); return {}; }
   };
-  // the Farallon transects' surveyed areas (public/farallon_area.csv: gis_key, area_km2 from the Farallon Institute transect log):
-  // what density per km² divides by. A file that cannot be read leaves density blank, never the map empty
-  const loadAreas = (): Promise<Params> => ensure("farallon_area.csv", `${import.meta.env.BASE_URL}farallon_area.csv`).then(() => ({ area_src: AREA_SRC }) as Params).catch((e) => { console.warn("farallon_area.csv:", e.message); return {} as Params; });
+  // the Farallon transects' surveyed areas and lengths: rows of the release's sample_measurement (transect_area km²,
+  // transect_length km; workflows#291), what density per km² divides by. A release without them (before v2026.12.08), or a
+  // table that cannot be read, leaves density blank and drops no transect, never the map empty
+  const loadAreas = (): Promise<Params> => (areasRef.current ??= ensure(REG.sample_measurement)
+    .then(() => engine.exec(`SELECT 1 AS n FROM ${q(REG.sample_measurement)} WHERE dataset_key = 'farallon_bird-mammal' AND measurement_type = 'transect_area' LIMIT 1`, "probe:transect_area"))
+    .then((r) => (r.length ? { area_src: areaSrcSql(q(REG.sample_measurement)) } : {}) as Params)
+    .catch((e) => { console.warn("transect areas:", e.message); areasRef.current = null; return {} as Params; }));
 
   // the pooled-region phytoplankton dataset (phyto.ts): a pick of its own in the What picker, offered only when its tables
   // can be read (the lean layout). While it is the pick, the panel, the map, the title, the Time card and the preview are
