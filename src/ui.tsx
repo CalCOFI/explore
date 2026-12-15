@@ -123,15 +123,18 @@ export function NumInput(p: { value: number; min: number; max: number; step?: nu
 /** the year window as two boxes with ‹ › either side that step it by its own width (explore#27: 1973 → 1974,
  *  1974–1987 → 1988–2001), so the map can be flipped through the record; the Refine panel and the title sentence's
  *  year chip both draw it */
-export function YearRange(p: { years: [number, number]; first: number; last: number; onChange: (y: [number, number]) => void; width?: number; arrows?: boolean; onSnap?: (snapped: boolean) => void }) {
-  const [a, b] = p.years, back0 = stepYears(p.years, -1, p.first, p.last), fwd0 = stepYears(p.years, 1, p.first, p.last);
+export function YearRange(p: { years: [number, number]; stored?: [number, number]; first: number; last: number; onChange: (y: [number, number]) => void; width?: number; arrows?: boolean; onSnap?: (snapped: boolean) => void }) {
+  // `years` is what the boxes read; `stored` the window behind them when the boxes read it cut to the data (ranges.ts
+  // yearsInData). A box that is edited takes the OTHER end from the stored window, so the cut is never written back
+  const [a, b] = p.years, [sa, sb] = p.stored ?? p.years, back0 = stepYears(p.years, -1, p.first, p.last), fwd0 = stepYears(p.years, 1, p.first, p.last);
   // the window is the whole record, so there is nothing to slide: each arrow jumps to the end it points at, one year, and from there steps
-  const whole = !back0 && !fwd0;
+  // one year of data: nothing to jump to either, so the arrows are off (they stored that year as a filter for the next pick)
+  const whole = !back0 && !fwd0 && p.first < p.last;
   const back = whole ? ([p.first, p.first] as [number, number]) : back0, fwd = whole ? ([p.last, p.last] as [number, number]) : fwd0;
   const span = b - a + 1, unit = span === 1 ? "year" : `${span} years`;
   return <span className="year-range">
     {p.arrows !== false && <button type="button" className="pill act step" disabled={!back} onClick={() => back && p.onChange(back)} title={whole ? `show just ${p.first}, then step on with ›` : back ? `back ${unit}: ${back[0] === back[1] ? back[0] : back.join("–")}` : "at the start of the record"} aria-label="earlier years">‹</button>}
-    <NumInput value={a} min={p.first} max={p.last} width={p.width} onSnap={p.onSnap} label="first year" live={(t) => yearComplete(t, p.first, p.last)} onCommit={(v) => p.onChange(ordered(v, b))} />–<NumInput value={b} min={p.first} max={p.last} width={p.width} onSnap={p.onSnap} label="last year" live={(t) => yearComplete(t, p.first, p.last)} onCommit={(v) => p.onChange(ordered(a, v))} />
+    <NumInput value={a} min={p.first} max={p.last} width={p.width} onSnap={p.onSnap} label="first year" live={(t) => yearComplete(t, p.first, p.last)} onCommit={(v) => p.onChange(ordered(v, sb))} />–<NumInput value={b} min={p.first} max={p.last} width={p.width} onSnap={p.onSnap} label="last year" live={(t) => yearComplete(t, p.first, p.last)} onCommit={(v) => p.onChange(ordered(sa, v))} />
     {p.arrows !== false && <button type="button" className="pill act step" disabled={!fwd} onClick={() => fwd && p.onChange(fwd)} title={whole ? `show just ${p.last}, then step back with ‹` : fwd ? `forward ${unit}: ${fwd[0] === fwd[1] ? fwd[0] : fwd.join("–")}` : "at the end of the record"} aria-label="later years">›</button>}
   </span>;
 }
@@ -143,7 +146,9 @@ export function YearSlider(p: { min: number; max: number; value: [number, number
   const [v, setV] = useState<[number, number]>([clamp(p.value[0]), clamp(p.value[1])]);
   useEffect(() => { setV([clamp(p.value[0]), clamp(p.value[1])]); }, [p.value[0], p.value[1], p.min, p.max]);
   const span = Math.max(1, p.max - p.min), l = ((v[0] - p.min) / span) * 100, r = ((v[1] - p.min) / span) * 100;
-  const commit = () => p.onCommit(v);
+  // only a handle that moved: letting go of, or tabbing past, an untouched slider stores nothing (its handles sit inside
+  // the data's years, so a window from another pick would be overwritten with where they were drawn)
+  const commit = () => { if (v[0] !== clamp(p.value[0]) || v[1] !== clamp(p.value[1])) p.onCommit(v); };
   const common = { type: "range" as const, min: p.min, max: p.max, step: 1, onPointerUp: commit, onKeyUp: commit, onBlur: commit };
   const slider = (
     <div className="year-slider" aria-label="years">

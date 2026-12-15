@@ -42,6 +42,27 @@ export function yearsInData(years: [number, number], data: [number, number] | nu
   return a <= b ? [a, b] : years;
 }
 
+/** the first and last year the picked data covers, from the Time panel's rows (sql/years.sql: every year, under the
+ *  other filters). Where a sample without the species counts as 0 (`zeros`) a year that was sampled is a year of data,
+ *  found or not, so the span is the years SAMPLED (n_samples); with zeros left out it is the years with a record (n).
+ *  null = no year at all */
+export function yearsOfData(rows: readonly { year: number; n?: number | null; n_samples?: number | null }[], zeros: boolean): [number, number] | null {
+  const ys = rows.filter((r) => Number((zeros ? r.n_samples : r.n) ?? 0) > 0).map((r) => Number(r.year));
+  return ys.length ? [Math.min(...ys), Math.max(...ys)] : null;
+}
+
+/** the window to STORE after a handle of the year slider moved. The slider draws the stored window cut to the data's
+ *  years (yearsInData, then held inside `data`), so an end that was not moved is read from the stored window, never from
+ *  the cut one drawn: 1990–2023 over data to 2010 draws 1990–2010, and sliding the first handle to 1995 stores 1995–2023 */
+export function yearsEdited(edited: [number, number], shown: [number, number], stored: [number, number], data: [number, number] | null = null): [number, number] {
+  const at = (v: number) => (data ? Math.min(data[1], Math.max(data[0], v)) : v);
+  return ordered(edited[0] === at(shown[0]) ? stored[0] : edited[0], edited[1] === at(shown[1]) ? stored[1] : edited[1]);
+}
+
+/** does a window take in every year of the data? Then it is no filter: the boxes, the slider and the title's popover all
+ *  store "all years" for it, so a window never follows the person to the next pick by accident */
+export const coversData = (y: [number, number], data: [number, number]) => y[0] <= data[0] && y[1] >= data[1];
+
 /** was the number typed outside [min, max], so the box will snap it to the nearest end? */
 export function snaps(text: string, min: number, max: number): boolean {
   const v = commitNum(text, min, max);
@@ -49,8 +70,10 @@ export function snaps(text: string, min: number, max: number): boolean {
 }
 
 /** the line shown when a typed year snaps: why it did. "This selection", not "this dataset" — a season or area
- *  filter narrows the years too */
-export function yearsNote(data: [number, number] | null): string | null {
+ *  filter narrows the years too. `sampled`: the span is the years sampled (a species with its zeros counted, yearsOfData),
+ *  so the line must not say there is "data" only where it was found */
+export function yearsNote(data: [number, number] | null, sampled = false): string | null {
   if (!data) return null;
-  return data[0] === data[1] ? `This selection has data from ${data[0]} only` : `This selection has data from ${data[0]} to ${data[1]}`;
+  const span = data[0] === data[1] ? `in ${data[0]} only` : `from ${data[0]} to ${data[1]}`;
+  return sampled ? `This selection was sampled ${span}` : `This selection has data ${span.replace(/^in /, "from ")}`;
 }

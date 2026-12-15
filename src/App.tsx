@@ -21,7 +21,7 @@ import { resolveVersion, fetchCatalog, fetchVersions, sources, sidecarUrl, early
 import { buildBundle, buildObservationsCsv, saveBlob, copyAs } from "./bundle";
 import { subsetName } from "./filename";
 import { StatPick, ViewAs, ViewMenu, WhereControl, LineStation, LayerSelect, DownloadBar, DepthPill, WhatPicker, QueryLinkRow, type QueryLink } from "./leanpanel";
-import { sampleWords, sampleKind, sampleNoun } from "./wording";
+import { sampleWords, sampleKind, sampleNoun, detectionsOnly, detectionCount, detectionRow, foundText } from "./wording";
 import { QUERY_URL } from "./links";
 import { addVarButton, addVarClose, addVarPress, var2Shows } from "./addvar";
 import { waveOver } from "./brandurl";
@@ -30,7 +30,7 @@ import { Icon } from "./icons";
 import { cellToLatLng } from "h3-js";
 import { Picker, type PickerItem, type GroupOpt } from "./picker";
 import { Menu, Group, NumInput, YearRange, YearSlider } from "./ui";
-import { ordered, yearComplete, yearsInData, yearsNote } from "./ranges";
+import { ordered, yearComplete, yearsInData, yearsNote, yearsOfData, yearsEdited, coversData } from "./ranges";
 import { parseGridKey } from "./gridkey";
 import { areaLabel, lineKeys, lineItemsOf, linesArea, polyFeature, simplifyPath, parseArea, areaSql, areaToUrl, areaWord, boxFeature, featuresBbox, pickedArea, regionOutline, regionsOfFeature, resolveArea, PATTERN_WORD, type Area } from "./area";
 import { RegionPicker } from "./regionpicker";
@@ -861,12 +861,20 @@ export function App() {
   const stageList = multi ? stageGroups(picker.map((r) => r.life_stage)) : [];
   const stageLabel = !multi ? (eggLarva && sel.stage ? stageWords(sel.stage) : sel.stage ?? "all life stages")
     : tickedStages(sel.stage, stageList).length > 3 && sel.stage !== ALL_STAGES ? `${tickedStages(sel.stage, stageList).length} life stages` : stageWords(sel.stage);
+  // a pick whose plotted datasets record a detection or nothing (wording.ts detectionsOnly: the 2022 eDNA survey). The one
+  // summary it has is the number of samples with a detection, so the statistic is fixed (never written to the link) and a
+  // sample without one is not drawn or downloaded as a 0, whatever "Include zeros" says for the other datasets
+  const detOnly = sel.realm === "bio" && detectionsOnly([...new Set(picker.filter((r) => stageOn(r.life_stage) && (!sel.datasets || sel.datasets.includes(r.dataset_key))).map((r) => r.dataset_key))]);
+  // "Include zeros" IN FORCE: what every query, count line and year bound reads (`sel.zeros` is only the person's choice)
+  const zerosOn = sel.realm !== "bio" || (sel.zeros && !detOnly);
+  /** the rows of a count query as this view counts them: under detections only, samples with a detection (wording.ts) */
+  const asCounted = <T extends Record<string, any>>(r: T[]): T[] => (detOnly ? r.map(detectionRow) : r);
   const params = useMemo(() => ({
     val, y0: years[0], y1: years[1], ym0: years[0] * 100 + (sel.months?.[0] ?? 1), ym1: years[1] * 100 + (sel.months?.[1] ?? 12),
     quarter_filter: sel.q?.length && sel.q.length < 4 ? `quarter IN (${sel.q.join(", ")})` : "TRUE", bin: "year",
     d0: sel.depth[0], d1: sel.depth[1], stage: sel.realm === "bio" && !multi && !both ? sel.stage : null, stage_combo: multi || eggLarva ? stageCombo : null,
-    dataset_filter: datasetFilterSql(sel.datasets), zeros: sel.realm !== "bio" || sel.zeros, area_filter: areaClause ?? "TRUE", cruise_filter: cruiseFilterSql(sel.cruises),
-  }), [val, years[0], years[1], sel.months, sel.q, sel.depth, sel.stage, sel.realm, sel.datasets, sel.zeros, areaClause, sel.cruises, multi, eggLarva, stageCombo]);
+    dataset_filter: datasetFilterSql(sel.datasets), zeros: zerosOn, area_filter: areaClause ?? "TRUE", cruise_filter: cruiseFilterSql(sel.cruises),
+  }), [val, years[0], years[1], sel.months, sel.q, sel.depth, sel.stage, sel.realm, sel.datasets, zerosOn, detOnly, areaClause, sel.cruises, multi, eggLarva, stageCombo]);
 
   // ── "Add a variable" (Ben's #3, Betty 2026-11-11): a second water variable in its own table (slice2), averaged into the
   // same hexagons as the map under the same When / Where / depth filters — so a sardine tow and a CTD cast are never paired
@@ -1004,7 +1012,8 @@ export function App() {
         if (stale()) return;
         setAnomShare({ n: Number(sh?.n ?? 0), n_base: Number(sh?.n_base ?? 0) });
       } else setAnomShare(null);
-      const asView = <T extends Record<string, any>>(r: T[]): T[] => (both ? r.map(foundRow) : r);
+      // detections only: every row's `n` is its samples with a detection, not its records (wording.ts detectionRow)
+      const asView = <T extends Record<string, any>>(r: T[]): T[] => (both ? r.map(foundRow) : asCounted(r));
       // the ramp's fixed window: the same lens with the When / Where / depth filters opened, once per variable and hexagon size
       // (the filters change what is drawn, never what a colour means — Mark, 2026-11-12). Only the lenses that draw one value per place.
       if ((lens === "hex" || lens === "station" || lens === "contour") && fullKey && fullDone.current !== fullKey) {
@@ -1034,7 +1043,7 @@ export function App() {
       if (lens === "cruise") {
         const cr = (await engine.query("cruise", params)) as CruiseRow[];
         if (stale()) return;
-        setCruiseRows(cr);
+        setCruiseRows(asCounted(cr));
         let ck = sel.cruise && cr.some((c) => c.cruise_key === sel.cruise) ? sel.cruise : null;
         // newest first, like the picker says (was: the most stations occupied, which opened the lens on 2009)
         if (!ck && cr.length) ck = cr.slice().sort((a, b) => b.t0 - a.t0 || b.n_sta - a.n_sta)[0].cruise_key;
@@ -1089,7 +1098,7 @@ export function App() {
       const yr = (await engine.query("years", params)) as YearRow[];
       const ct = (await engine.query("count", params))[0];
       if (stale()) return;
-      setDepthRows(dr); setYearRows(yr); setViewCount({ slice: sliceKey, n: Number(ct?.n ?? 0), n_samples: Number(ct?.n_samples ?? 0), n_found: Number(ct?.n_found ?? ct?.n ?? 0) });
+      setDepthRows(dr); setYearRows(asCounted(yr)); setViewCount({ slice: sliceKey, n: detOnly ? detectionCount(ct) : Number(ct?.n ?? 0), n_samples: Number(ct?.n_samples ?? 0), n_found: Number(ct?.n_found ?? ct?.n ?? 0) });
       setLastSql(engine.lastSql);
       const ms = performance.now() - t;
       if (lensClickAt.current != null) { timing.add(`grain_switch:${lens}`, performance.now() - lensClickAt.current, `${LENS_SHORT[lens]} data ready (transition ${duration} ms on top)`); lensClickAt.current = null; }
@@ -1141,7 +1150,7 @@ export function App() {
   }, [displayLens, track, phytoOn]);
 
   // ── derived ────────────────────────────────────────────────────────────────
-  const stat: Stat = both ? "mean" : sel.stat;
+  const stat: Stat = both ? "mean" : detOnly ? "n" : sel.stat; // derived: `sel.stat` and the link keep the person's own choice
   /** a place's value in a popup: with eggs and larvae both ticked, whether it was found */
   const shownVal = (v: any) => (both ? (Number(v) > 0 ? "Found" : "Not found") : fmt(v));
   const statOf = (r: Row) => (stat === "n" ? r.n : r[stat]);
@@ -1357,13 +1366,6 @@ export function App() {
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [picker]);
   const stageRows = picker.filter((r) => (sel.realm === "env" || stageOn(r.life_stage)) && dsOn(r.dataset_key));
-  // the 2022 eDNA survey records detections only: a number of detections is the one summary it has
-  const detOnly = sel.realm === "bio" && stageRows.length > 0 && stageRows.every((r) => r.dataset_key === "calcofi_2022-edna");
-  const statBefore = useRef<Stat | null>(null);
-  useEffect(() => {
-    if (detOnly) { if (sel.stat !== "n") { statBefore.current = sel.stat; setSel({ stat: "n" }); } }
-    else if (statBefore.current && stageRows.length) { setSel({ stat: statBefore.current }); statBefore.current = null; }
-  }, [detOnly, sel.stat, stageRows.length]);
   // env pills: one per dataset (the picker rows are per dataset x stage x class x gear)
   const envPills = useMemo(() => { const m = new Map<string, { n: number; n_flagged: number }>(); for (const r of picker) { const c = m.get(r.dataset_key) ?? { n: 0, n_flagged: 0 }; c.n += r.n; c.n_flagged += r.n_flagged; m.set(r.dataset_key, c); } return [...m.entries()]; }, [picker]);
   // the datasets that hold THIS pick (a species: at the chosen life stage), most data first
@@ -1572,7 +1574,7 @@ export function App() {
       how: r?.derivation ?? null, datasetName: dsRow(dk)?.dataset_name_short ?? short(dk), datasetUrl: datasetPageUrl(dk) };
   }, [sel.realm, sel.var, envVar, varGrain, mt, datasets]);
   // what a count counts: a per-cast variable has one value per cast
-  const countWord = isCast ? "casts" : "observations";
+  const countWord = detOnly ? "detections" : isCast ? "casts" : "observations";
   // the grey count line of a hover or card (Betty 2026-11-11: "1 observation · 1960–2012" under a mean of 2 tows did not add
   // up). For bio with zero-filled tows (slice_bio.sql) the mean, median and years run over every sample, so say how many,
   // and in how many the taxon was found (n_found: SAMPLES with a record — not n, the records: a tow can hold two records,
@@ -1603,9 +1605,7 @@ export function App() {
   const countText = (r: any): string => {
     const n = Number(r?.n ?? 0);
     if (sel.realm === "bio") {
-      const t = Number(r?.n_samples ?? n), word = t === 1 ? words.noun : `${words.noun}s`;
-      const f = Number(r?.n_found ?? n);
-      return !sel.zeros || detOnly ? `found in ${fmtN(t)} ${word}` : `found in ${fmtN(f)} of ${fmtN(t)} ${word}`;
+      return foundText(words.noun, r, zerosOn);
     }
     return isCast ? grainCount("cast", n) : `${fmtN(n)} ${n === 1 ? "observation" : "observations"}`;
   };
@@ -1723,7 +1723,7 @@ export function App() {
   useEffect(() => {
     if (!needMonths || !sliceKey) { setMonthRows(null); return; }
     let live = true;
-    engine.query("years", { ...params, bin: `year::INTEGER + (COALESCE(${CRUISE_MONTH_SQL}, month(datetime)) - 0.5) / 12.0` }).then((r) => { if (live) setMonthRows(r as YearRow[]); }).catch(console.error); // the cruise's month (slice column)
+    engine.query("years", { ...params, bin: `year::INTEGER + (COALESCE(${CRUISE_MONTH_SQL}, month(datetime)) - 0.5) / 12.0` }).then((r) => { if (live) setMonthRows(asCounted(r as YearRow[])); }).catch(console.error); // the cruise's month (slice column)
     return () => { live = false; };
   }, [needMonths, sliceKey, params]);
   // explore#21: mean ± se by season (four points a year, one per quarterly cruise) — the mode's default; `tbin=year` keeps
@@ -1734,7 +1734,7 @@ export function App() {
   useEffect(() => {
     if (!bySeason || !sliceKey || areaPending) { setSeasonRows(null); return; }
     let live = true;
-    engine.query("years", { ...params, bin: SEASON_BIN }).then((r) => { if (live) setSeasonRows(r as YearRow[]); }).catch(console.error);
+    engine.query("years", { ...params, bin: SEASON_BIN }).then((r) => { if (live) setSeasonRows(asCounted(r as YearRow[])); }).catch(console.error);
     return () => { live = false; };
   }, [bySeason, sliceKey, params, areaPending]);
   // the depth × time anomaly card (explore#28): cruise season × 10 m bin over slice_anom, under every filter in force (the
@@ -1760,7 +1760,7 @@ export function App() {
   useEffect(() => {
     if (seriesMode !== "cruises" || !sliceKey) return;
     let live = true;
-    engine.query("cruise", params).then((r) => { if (live) setGanttRows(r as CruiseRow[]); }).catch(console.error);
+    engine.query("cruise", params).then((r) => { if (live) setGanttRows(asCounted(r as CruiseRow[])); }).catch(console.error);
     if (!cruiseRef) probeCruiseMedian().then((m) => engine.query("cruise_ref", { src: q(REG.cruise), ...cruiseTokens(m) })).then((r) => { if (live) setCruiseRef(new Map(r.map((c) => [c.cruise_key, { ship: c.ship_name ?? c.ship_nodc ?? "", nodc: c.ship_nodc ?? "", month: c.month == null ? null : Number(c.month) }]))); }).catch(console.error);
     return () => { live = false; };
   }, [seriesMode, sliceKey, params]);
@@ -1791,11 +1791,12 @@ export function App() {
   // not the whole 1949+ record; a different pick starts again (Betty 2026-12-06)
   const lastYears = useRef<{ key: string; ys: [number, number] } | null>(null);
   const dataYears = useMemo<[number, number] | null>(() => {
-    const ys = yearRows.filter((r) => (r.n ?? 0) > 0).map((r) => r.year);
-    const key = [sel.realm, sel.taxon, sel.var, sel.stage ?? "", (sel.datasets ?? []).join(",")].join("|");
-    if (ys.length) { const v: [number, number] = [Math.min(...ys), Math.max(...ys)]; lastYears.current = { key, ys: v }; return v; }
+    // the years sampled where zeros are counted, the years with a record where they are left out (ranges.ts yearsOfData)
+    const v = yearsOfData(yearRows, zerosOn);
+    const key = [sel.realm, sel.taxon, sel.var, sel.stage ?? "", (sel.datasets ?? []).join(","), zerosOn ? "sampled" : "found"].join("|");
+    if (v) { lastYears.current = { key, ys: v }; return v; }
     return lastYears.current?.key === key ? lastYears.current.ys : null;
-  }, [yearRows, sel.realm, sel.taxon, sel.var, sel.stage, sel.datasets]);
+  }, [yearRows, sel.realm, sel.taxon, sel.var, sel.stage, sel.datasets, zerosOn]);
   const yearsShown: [number, number] = !yearsSet && dataYears ? dataYears : yearsInData(years, dataYears);
   // the years a box will take: only those the picked data covers (the whole record until that is known)
   const [yearLo, yearHi]: [number, number] = dataYears ?? [1949, yearMax];
@@ -1803,18 +1804,25 @@ export function App() {
   const snapKey = [sel.taxon, sel.var, yearLo, yearHi].join("|");
   const [snappedFor, setSnappedFor] = useState<string | null>(null);
   const onSnap = (s: boolean) => setSnappedFor(s ? snapKey : null);
-  const snapNote = snappedFor === snapKey ? yearsNote(dataYears) : null;
+  const yearsSampled = sel.realm === "bio" && zerosOn; // the span is the years sampled, found or not: the note says so
+  const snapNote = snappedFor === snapKey ? yearsNote(dataYears, yearsSampled) : null;
+  // an edit of the year boxes or the slider. They read the window cut to the data's years (yearsShown), and what is
+  // stored is the edit, never the cut; a window that takes in every year of the data is "all years" (ranges.ts)
+  const editYears = (y: [number, number]) => { if (coversData(y, [yearLo, yearHi])) setSel({ years: [1949, YEAR_OPEN], months: null }); else setYearWindow(y); };
   const yearsSpark = useMemo(() => { const m = new Map(yearRows.map((r) => [r.year, r.n])); const out: number[] = []; for (let y = 1949; y <= yearMax; y++) out.push(m.get(y) ?? 0); return out; }, [yearRows, yearMax]);
   const nFilled = useMemo(() => picker.filter((r) => stageOn(r.life_stage) && dsOn(r.dataset_key)).reduce((a, r) => a + (r.n_filled ?? 0), 0), [picker, sel.stage, sel.datasets]);
-  const zerosNote = sel.realm === "bio" && !sel.zeros ? " · zeros left out" : "";
+  const zerosNote = sel.realm === "bio" && !sel.zeros && !detOnly ? " · zeros left out" : ""; // detections only: there is no zero to leave out
   const legendUnit = sel.lens === "contour" && sel.surface === "n" ? "observations" : sel.lens === "contour" && (sel.surface === "y0" || sel.surface === "y1") ? "year" : undefined as string | undefined; // filled below once unitLabel exists
-  const denWord = (d: Den) => (detOnly && d === "raw" ? "DNA detections" : DEN_LABEL[d]);
   const unitLabel = both ? "share of samples with egg or larva" : detOnly ? "detections" : sel.realm === "bio" ? (sel.den === "raw" ? "count" : sel.den === "per_10m2" ? "per 10 m²" : sel.den === "per_km2" ? "per km²" : "per 1000 m³") : (picker[0]?.units ?? sel.var);
+  // the statistic's word. Under detections only it is the unit too, so a label says "detections" once (statUnit), never
+  // "observations · detections"
+  const statLabel = detOnly ? "detections" : STAT_LABEL[stat];
+  const statUnit = (sep: string, lower = true) => (detOnly ? statLabel : [unitLabel, lower ? String(statLabel).toLowerCase() : statLabel].filter(Boolean).join(sep));
   const taxonRow = taxa.find((t) => t.taxon_key === sel.taxon);
   const legendTitle = preSlice ? "root samples · all datasets (coverage.json, before the engine is warm)" : foundView
     ? `Where found · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon} · ${stageLabel}${zerosNote}`
     : sel.realm === "bio"
-    ? `${STAT_LABEL[stat]} · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon} · ${stageLabel} · ${unitLabel}${zerosNote}`
+    ? `${statLabel} · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon} · ${stageLabel}${detOnly ? "" : ` · ${unitLabel}`}${zerosNote}`
     // a per-cast variable has no depth clause: its unit line already reads "m · per cast"
     : `${STAT_LABEL[stat]} · ${envVar ? `${envVar.label}${envVar.sub ? ` (${envVar.sub})` : ""}` : sel.var}${isCast ? "" : ` · ${sel.depth[0]}–${sel.depth[1]} m`}`;
   // the lines a section can be drawn along: two stations or more (gridkey.ts). The SCCOOS inshore stations sit each on a
@@ -1930,7 +1938,7 @@ export function App() {
       const pooled = gs.length > 1 && stat === "mean" && rowsN > 0 ? gs.reduce((k, x) => k + Number(x.mean ?? 0) * Number(x.n_rows ?? 0), 0) / rowsN : null;
       const v = gs.length === 1 && g ? statOf(g) : pooled;
       const val = g && v != null && !preSlice && stat !== "n"
-        ? `<div class="tl-v"><b>${esc(fmt(v))}</b><small>${esc([unitLabel, String(STAT_LABEL[stat]).toLowerCase()].filter(Boolean).join(" · "))}</small></div>` : "";
+        ? `<div class="tl-v"><b>${esc(fmt(v))}</b><small>${esc(statUnit(" · "))}</small></div>` : "";
       const found = both && g ? `<div class="tl-v"><b>${esc(shownVal(g.n_found))}</b></div>` : "";
       const body = !counts ? `<div class="tl-n">counting…</div>`
         : !g ? `<div class="tl-n">no ${esc(countWord)} in this selection</div>`
@@ -1946,7 +1954,7 @@ export function App() {
       const n = Number(st?.n ?? 0);
       const body = !st ? `<div class="tl-n">no ${esc(countWord)} in this selection</div>`
         : preSlice ? `<div class="tl-n">${fmtN(n)} root samples, all datasets</div>`
-        : `<div class="tl-v"><b>${esc(shownVal(statOf(st)))}</b>${both ? "" : `<small>${esc(unitLabel)} · ${esc(String(STAT_LABEL[stat]).toLowerCase())}</small>`}</div><div class="tl-n">${esc(countText(st))}${when}</div>`;
+        : `<div class="tl-v"><b>${esc(shownVal(statOf(st)))}</b>${both ? "" : `<small>${esc(statUnit(" · "))}</small>`}</div><div class="tl-n">${esc(countText(st))}${when}</div>`;
       return { html: `<div class="tl"><div class="tl-id">${esc(name)}</div>${body}</div>` };
     }
     if (id === "surface") { const px = (info as any).bitmap?.pixel; const v = px && surf && surfVals ? cellValue(surfVals, surf.grid, px[0], px[1]) : null; return v == null ? null : { text: `${SURFACE_LABEL[sel.surface]}${mapAnomDrawn ? ` · difference from the cruise-${climBase === "season" ? "season" : "month"} normal` : ""}: ${fmt(v)} ${legendUnit}\n${INTERP_WORD[sel.interp]} over ${surf!.fit.n} stations · leave-one-out RMSE ${fmt(surf!.fit.loo)}` }; }
@@ -1968,8 +1976,8 @@ export function App() {
       if (both) return { html: `<div class="tt2"><div class="tt2-r"><span>${subjectSci ? `<i>${esc(subject)}</i>` : esc(subject)}</span><b>${esc(shownVal(v))}</b></div><div class="tt2-n">${esc(countText(o))}${when}</div></div>` };
       return { html: `<div class="tt2"><div class="tt2-r"><span>${subjectSci ? `<i>${esc(subject)}</i>` : esc(subject)}${mapAnomDrawn ? " <small>difference from normal</small>" : ""}</span><b>${esc(fmt(v))} <small>${esc(unitLabel)}</small></b></div><div class="tt2-bar"><i style="width:${w}%"></i></div><div class="tt2-n">${esc(countText(o))}${when}</div></div>` };
     }
-    if (id === "regions") { const s = regionStats.get(o.properties.spatial_key); return { text: `${o.properties.name}\n${s ? `${both ? shownVal(statOf(s)) : `${STAT_LABEL[stat]} ${fmt(statOf(s))}`} · ${countText(s)} · ${s.y0}–${s.y1}` : "no data"}` }; }
-    if (id === "cruise-samples" || id === "cruise-samples-next") return { text: `${o.grid_key ?? "—"} · ${new Date(o.t * 1000).toISOString().slice(0, 10)}\n${both ? shownVal(statOf(o)) : `${STAT_LABEL[stat]} ${fmt(statOf(o))}`} · ${fmtN(o.n)} observations` };
+    if (id === "regions") { const s = regionStats.get(o.properties.spatial_key); return { text: `${o.properties.name}\n${s ? `${both ? shownVal(statOf(s)) : `${statLabel} ${fmt(statOf(s))}`} · ${countText(s)} · ${s.y0}–${s.y1}` : "no data"}` }; }
+    if (id === "cruise-samples" || id === "cruise-samples-next") return { text: `${o.grid_key ?? "—"} · ${new Date(o.t * 1000).toISOString().slice(0, 10)}\n${both ? shownVal(statOf(o)) : `${statLabel} ${fmt(statOf(o))}`}${detOnly ? "" : ` · ${fmtN(o.n)} observations`}` };
     if (id === "obs") {
       const when = o.y0 == null ? "" : o.y0 === o.y1 ? ` · ${o.y0}` : ` · ${o.y0}–${o.y1}`;
       return { text: `${countText(o)}${when}\nclick for what was recorded here, and when` };
@@ -2123,7 +2131,7 @@ export function App() {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([group, names]) => ({ group, names: names.sort() }));
   }, [spatialLayers]);
   const regionName = sel.region ? (layerFeatures.find((f) => f.properties.spatial_key === sel.region)?.properties.name ?? sel.region) : null;
-  const stdWord = sel.den ? denWord(sel.den) : "…";
+  const stdWord = sel.den ? DEN_LABEL[sel.den] : "…";
   // what the active lens asks for, under its line: the hexagon size, the boundary layer, the line + cruise, the cruise
   // ── the anomaly control (the depth section, Hexagons, Contours): the checkbox, the month / season baseline toggle and —
   // on a map lens — what share of the observations in view had a baseline. Drawn where each lens's options already are.
@@ -2180,12 +2188,12 @@ export function App() {
         <button type="button" className="ds-c-sel wr-open" onClick={() => { if (!areaRegions) setAreaRegionMode(true); setRegionModalFor("lens"); setRegionModal(sel.layer); }} title="see each layer's regions on a map and choose">
           <span className="nm">{(() => { const d = spatialLayers.layers.find((x) => x.name === sel.layer); return d ? layerLabel(d) : sel.layer; })()}</span><Icon name="ui-down" size="0.85rem" />
         </button></div>
-      <div className="sum-row region-stat" hidden={both}><span>Each region shows the</span><StatPick label="summary statistic" value={stat} options={detOnly ? [["n", "detections"]] : Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => setSel({ stat: k as Stat })} /></div>
+      <div className="sum-row region-stat" hidden={both}><span>Each region shows the</span><StatPick label="summary statistic" value={stat} options={detOnly ? [["n", "detections"]] : Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => { if (!detOnly) setSel({ stat: k as Stat }); }} /></div>
       {stat === "n" && sel.realm === "bio" && !detOnly && <div className="hint stat-note">{words.statNote}</div>}
       <div className="region-list">
-        <div className="region-head" aria-hidden="true"><span>Region</span><span>{both ? "Found" : STAT_LABEL[stat]}</span><span title={countWord}>{countWord === "observations" ? "Obs" : countWord}</span></div>{regionRows.slice().sort((a, b) => b.n - a.n).slice(0, regAll ? undefined : 5).map((r) => <button type="button" key={r.spatial_key} className={`region-row${sel.region === r.spatial_key ? " on" : ""}`} title={`${r.spatial_name} · ${shownVal(statOf(r))} · ${fmtN(r.n)} observations`} onClick={() => setSel({ region: sel.region === r.spatial_key ? null : r.spatial_key })}><span className="nm">{String(r.spatial_name).replace(/ National Marine Sanctuary/i, "")}</span><span className="v">{shownVal(statOf(r))}</span><span className="n">{fmtN(r.n)}</span></button>)}
+        <div className="region-head" aria-hidden="true"><span>Region</span><span>{both ? "Found" : statLabel}</span><span title={countWord}>{countWord === "observations" ? "Obs" : countWord}</span></div>{regionRows.slice().sort((a, b) => b.n - a.n).slice(0, regAll ? undefined : 5).map((r) => <button type="button" key={r.spatial_key} className={`region-row${sel.region === r.spatial_key ? " on" : ""}`} title={`${r.spatial_name} · ${shownVal(statOf(r))} · ${fmtN(r.n)} ${countWord}`} onClick={() => setSel({ region: sel.region === r.spatial_key ? null : r.spatial_key })}><span className="nm">{String(r.spatial_name).replace(/ National Marine Sanctuary/i, "")}</span><span className="v">{shownVal(statOf(r))}</span><span className="n">{fmtN(r.n)}</span></button>)}
         {regionRows.length > 5 && <button type="button" className="linkish region-more" onClick={() => setRegAll((v) => !v)}>{regAll ? "Show fewer" : `Show all ${regionRows.length}`}</button>}</div>
-      <div className="hint">{regionRows.length} of {layerFeatures.length} regions {regionRows.length === 1 ? "has" : "have"} data{unitLabel && !both ? ` · ${STAT_LABEL[stat]} in ${unitLabel}` : ""}</div>
+      <div className="hint">{regionRows.length} of {layerFeatures.length} regions {regionRows.length === 1 ? "has" : "have"} data{unitLabel && !both ? (detOnly ? ` · ${statLabel}` : ` · ${statLabel} in ${unitLabel}`) : ""}</div>
     </div>}
     {sel.lens === "section" && <div className="opt">
       <div className="row">
@@ -2209,11 +2217,11 @@ export function App() {
   const lensAfter = lean && !phone && (sel.lens === "hex" || sel.lens === "contour"), lensOwns = lean && !phone && (sel.lens === "cruise" || sel.lens === "section"), lensInline = lean && !phone && (sel.lens === "cruise" || sel.lens === "section" || sel.lens === "region" || sel.lens === "hex" || sel.lens === "contour");
   const viewBlock = lensInline ? <Group title={sel.lens === "cruise" ? "Choose a cruise" : sel.lens === "section" ? "Pick a line and cruise" : sel.lens === "hex" ? "Hexagon settings" : sel.lens === "contour" ? "Contour settings" : "Compare regions"} icon={LENS_ICON[sel.lens]} className={`viewblock${sel.lens === "cruise" || sel.lens === "section" || sel.lens === "region" ? " step" : " no-title"}`}>{lensOptions}</Group> : null;
   const moreSummary = sel.realm === "bio"
-    ? `${STAT_LABEL[stat]} · ${stdWord} · ${detOnly ? "detections only" : sel.zeros ? "zeros counted" : "zeros left out"} · ${datasetsInSlice.length} dataset${datasetsInSlice.length === 1 ? "" : "s"} · sources`
-    : `${STAT_LABEL[stat]} · ${datasetsInSlice.map(short).join(" + ") || "…"} · sources`;
+    ? `${detOnly ? "detections only" : `${statLabel} · ${stdWord} · ${sel.zeros ? "zeros counted" : "zeros left out"}`} · ${datasetsInSlice.length} dataset${datasetsInSlice.length === 1 ? "" : "s"} · sources`
+    : `${statLabel} · ${datasetsInSlice.map(short).join(" + ") || "…"} · sources`;
   // the desktop lean panel has no "More options": Summary sits under View as, the datasets and the count settings under What
   const desk = lean && !phone;
-  const statSelect = <select aria-label="summary statistic" value={stat} onChange={(e) => setSel({ stat: e.target.value as Stat })}>{(detOnly ? [["n", "number of detections"]] : Object.entries(STAT_LABEL)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>;
+  const statSelect = <select aria-label="summary statistic" value={stat} onChange={(e) => { if (!detOnly) setSel({ stat: e.target.value as Stat }); }}>{(detOnly ? [["n", "number of detections"]] : Object.entries(STAT_LABEL)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>;
   const [denHow, setDenHow] = useState(false);
   const denBlock = sel.realm === "bio" && !both && (detOnly ? <div className="den open det-note mo-sec">
     <div className="mo-h"><Icon name="ui-tune" size="0.95rem" />Counts shown as</div>
@@ -2251,7 +2259,7 @@ export function App() {
             {(["per_10m2", "per_1000m3", "per_km2", "raw"] as Den[]).map((d) => { const i = denInfo(d); return i.rows === 0 ? null : ( // a unit this organism has no values in is not offered
               <label key={d}>
                 <input type="radio" name="den" checked={sel.den === d} onChange={() => setSel({ den: d })} />
-                <span><b>{denWord(d)}</b><span className="hint">{DEN_SHORT[d]}</span>
+                <span><b>{DEN_LABEL[d]}</b><span className="hint">{DEN_SHORT[d]}</span>
                   {/* "How these are calculated" opens the arithmetic right under each choice (Betty 2026-11-10: not a second list repeating the names) */}
                   {denHow && <span className="dm-how">{DEN_FORMULA[d] && <span className="f">{DEN_FORMULA[d]}</span>}{(() => {
                     const link = (dk: string) => { const row = dsRow(dk) as any, raw = (row?.link_data_source as string) || (row ? doiUrl(row) : ""); return <a key={dk} href={raw || datasetPageUrl(dk)} target="_blank" rel="noopener" title="this dataset's source and citation">{row ? dsLongName(row) : short(dk)}</a>; };
@@ -2462,7 +2470,7 @@ export function App() {
   // ③ Refine: the years, the season, the depth band (only where a pick has a depth axis) and the datasets
   const refineTab = <>
     <Group title="Years" icon="ui-years">
-      <div className="row"><YearRange years={yearsShown} first={yearLo} last={yearHi} onChange={setYearWindow} onSnap={onSnap} /><button type="button" className="pill act" disabled={!yearsSet} onClick={() => setSel({ years: [1949, YEAR_OPEN], months: null })}>all years</button></div>
+      <div className="row"><YearRange years={yearsShown} stored={years} first={yearLo} last={yearHi} onChange={editYears} onSnap={onSnap} /><button type="button" className="pill act" disabled={!yearsSet} onClick={() => { setSnappedFor(null); setSel({ years: [1949, YEAR_OPEN], months: null }); }}>all years</button></div>
       {snapNote && <div className="hint snap-note" role="status"><Icon name="ui-about" /><span>{snapNote}</span></div>}
       <div className="hint">or drag on the Years panel{sel.months ? " · month edges from the brush" : ""}</div>
     </Group>
@@ -2744,9 +2752,9 @@ export function App() {
     {!lensOwns && <Group title="When" icon="ui-years" className="step opt when-group">
       {yearsSet && <button type="button" className="linkish ys-reset" onClick={() => { setSnappedFor(null); setSel({ years: [1949, YEAR_OPEN], months: null }); }}>Show all years</button>}
       <YearSlider min={yearLo} max={yearHi} value={yearsShown}
-        onCommit={(y) => { if (y[0] !== yearsShown[0] || y[1] !== yearsShown[1]) setSnappedFor(null); if (y[0] <= yearLo && y[1] >= yearHi) setSel({ years: [1949, YEAR_OPEN], months: null }); else setYearWindow(y); }}
-        left={<NumInput value={yearsShown[0]} min={yearLo} max={yearHi} width={58} label="first year" onSnap={onSnap} live={(t) => yearComplete(t, yearLo, yearHi)} onCommit={(v) => setYearWindow(ordered(v, yearsShown[1]))} />}
-        right={<NumInput value={yearsShown[1]} min={yearLo} max={yearHi} width={58} label="last year" onSnap={onSnap} live={(t) => yearComplete(t, yearLo, yearHi)} onCommit={(v) => setYearWindow(ordered(yearsShown[0], v))} />} />
+        onCommit={(y) => { setSnappedFor(null); if (coversData(y, [yearLo, yearHi])) setSel({ years: [1949, YEAR_OPEN], months: null }); else setYearWindow(yearsEdited(y, yearsShown, years, [yearLo, yearHi])); }}
+        left={<NumInput value={yearsShown[0]} min={yearLo} max={yearHi} width={58} label="first year" onSnap={onSnap} live={(t) => yearComplete(t, yearLo, yearHi)} onCommit={(v) => editYears(ordered(v, years[1]))} />}
+        right={<NumInput value={yearsShown[1]} min={yearLo} max={yearHi} width={58} label="last year" onSnap={onSnap} live={(t) => yearComplete(t, yearLo, yearHi)} onCommit={(v) => editYears(ordered(years[0], v))} />} />
       {snapNote && <div className="hint snap-note" role="status"><Icon name="ui-about" /><span>{snapNote}</span></div>}
       <div className="season-row sr-d"><span className="seg">{[1, 2, 3, 4].map((x) => { const on = !sel.q || sel.q.includes(x); return <button key={x} type="button" className={`sr-${["w", "s", "u", "f"][x - 1]}${on ? " on" : ""}`} aria-pressed={on} onClick={() => toggleQ(x)} title={`${on ? "Click to leave out" : "Click to include"} ${Q_LABEL[x - 1]} (the cruise's season, by its median cast month)`}><span className="sr-bar" /><span className="sr-n">{["Winter", "Spring", "Summer", "Fall"][x - 1]}</span><span className="sr-m">{["Dec–Feb", "Mar–May", "Jun–Aug", "Sep–Nov"][x - 1]}</span></button>; })}</span></div>
       <div className="cruise-pick">
@@ -2806,7 +2814,7 @@ export function App() {
     </Group>}
     <ViewAs bio={sel.realm === "bio"} lens={sel.lens} onLens={onLens} nudge={offGridOnly ? "hex" : null} />
     <div className="depth-in-view">{depthStep}</div>
-    {desk && !both && sel.lens !== "region" && <div className="sum-row" data-tour="summary"><span>{sel.lens === "station" || sel.lens === "hex" ? `Each ${sel.lens === "station" ? "station" : "hexagon"} shows the` : "Summary:"}</span><StatPick label="summary statistic" value={stat} options={detOnly ? [["n", "detections"]] : Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => setSel({ stat: k as Stat })} /></div>}
+    {desk && !both && sel.lens !== "region" && <div className="sum-row" data-tour="summary"><span>{sel.lens === "station" || sel.lens === "hex" ? `Each ${sel.lens === "station" ? "station" : "hexagon"} shows the` : "Summary:"}</span><StatPick label="summary statistic" value={stat} options={detOnly ? [["n", "detections"]] : Object.entries(STAT_LABEL) as [string, string][]} onChange={(k) => { if (!detOnly) setSel({ stat: k as Stat }); }} /></div>}
     {/* "observations" counts records, not the zero-filled tows (Betty 2026-11-11: keep the word, add a note) */}
     {desk && sel.lens !== "region" && stat === "n" && sel.realm === "bio" && !detOnly && <div className="hint stat-note">{words.statNote}</div>}
     {desk && denBlock}
@@ -2815,7 +2823,7 @@ export function App() {
         in it ("17 samples with a catch"). A sample is one net (sql/slice_bio.sql sample_id), the unit the mean divides by. No row
         count: a net can hold two records of one taxon and stage, so rows can outnumber samples and read as a mismatch */}
     <DownloadBar countInfo={sel.realm === "bio" && sliceKey && !noStage ? (detOnly ? words.hover.split(" Detected:")[0] : words.hover) : undefined} count={noStage ? "Tick a life stage to download" : sliceKey ? (sel.realm === "bio" && countLabel && viewCount
-        ? (() => { const all = sel.zeros, k = all ? viewCount.n_samples : viewCount.n_found, w = words.count(k);
+        ? (() => { const all = zerosOn, k = all ? viewCount.n_samples : viewCount.n_found, w = words.count(k);
             // one line (Betty 2026-11-11): "40 samples · 17 with a catch · 23 without", or "17 samples · positive catches only"
             // only the samples bold (Betty 2026-11-11); the split after it in the regular weight
             const rest = all ? ` · ${words.split(viewCount.n_found, viewCount.n_samples - viewCount.n_found)}` : ` ${words.only(viewCount.n_samples - viewCount.n_found)}`;
@@ -2827,7 +2835,7 @@ export function App() {
         cite: (k) => { copyCite(k); trackEvent("share", { kind: k === "bibtex" ? "bibtex" : "cite" }); }, timingOn: advanced && !minCards.timing,
         timing: () => { if (advanced && !minCards.timing) setAdvanced(false); else { setAdvanced(true); openCard("timing"); } } }} />
     {!desk && <section className="group more-group" data-group="more">
-      <button type="button" className="more-toggle" aria-expanded={more} onClick={() => setMore(!more)} title={`${more ? "fold" : "open"} the extra controls — they stay as you leave them`} data-tour="denominator"><Icon name={more ? "ui-down" : "ui-right"} size="0.95rem" /><b>More options</b><span>· {STAT_LABEL[stat]}{sel.realm === "bio" && sel.den ? ` · ${({ per_10m2: "per 10 m²", per_1000m3: "per 1000 m³", raw: "raw count" } as Record<string, string>)[sel.den]}` : ""}</span></button>
+      <button type="button" className="more-toggle" aria-expanded={more} onClick={() => setMore(!more)} title={`${more ? "fold" : "open"} the extra controls — they stay as you leave them`} data-tour="denominator"><Icon name={more ? "ui-down" : "ui-right"} size="0.95rem" /><b>More options</b><span>· {statLabel}{sel.realm === "bio" && sel.den && !detOnly ? ` · ${({ per_10m2: "per 10 m²", per_1000m3: "per 1000 m³", raw: "raw count" } as Record<string, string>)[sel.den]}` : ""}</span></button>
       {more && <div className="more-body">{!lensInline && lensOptions}{phone && depthGroup}{moreInner}</div>}
     </section>}
   </div>;
@@ -3089,7 +3097,7 @@ export function App() {
       return lean ? (extras ? { left, right } : { left: left + r0 - 110, right: r0 }) : { left, right }; };
   const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence detOnly={detOnly} lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
     found={both} foundKey={foundView} sectionCruiseItems={sectionCruiseItems} cruiseItems={cruiseItems} stageBoxes={stageBoxes} stageLabel={stageLabel} cruiseStage={viewStg ? { label: viewStg.label, title: `the release's data_stage for ${short(viewStg.dataset_key)} on this cruise: ${viewStg.stage}` } : null} lines={lines} layerNames={layerNames} regionName={regionName} areaText={area ? areaWord(area) : null} stages={stages} denRows={(d) => denInfo(d).rows} defaultDen={(s) => defaultDen(picker, s)}
-    years={years} yearMax={yearMax} dataYears={dataYears} hasDepthAxis={depthAvail || noneLeft} hasClim={hasClim(catalog)} anomAvail={anomAvail} climBase={climBase} seasonOk={climSeason} climWindow={climWindow} datasetsInSlice={datasetsInSlice} onSources={openSources} sources={(showV2 && var2Ds.length ? var2Ds : viewDatasetKeys).map((dk) => { const d = dsRow(dk) as any, raw = (d?.link_data_source as string) || (d ? doiUrl(d) : ""); return { key: dk, name: d ? dsName(d) : short(dk), long: d ? dsLongName(d) : short(dk), url: raw || datasetPageUrl(dk), raw: !!raw }; })} dsOn={dsOn} toggleDataset={toggleDataset} dsColor={dsColor} short={short}
+    years={years} yearMax={yearMax} dataYears={dataYears} yearsSampled={yearsSampled} hasDepthAxis={depthAvail || noneLeft} hasClim={hasClim(catalog)} anomAvail={anomAvail} climBase={climBase} seasonOk={climSeason} climWindow={climWindow} datasetsInSlice={datasetsInSlice} onSources={openSources} sources={(showV2 && var2Ds.length ? var2Ds : viewDatasetKeys).map((dk) => { const d = dsRow(dk) as any, raw = (d?.link_data_source as string) || (d ? doiUrl(d) : ""); return { key: dk, name: d ? dsName(d) : short(dk), long: d ? dsLongName(d) : short(dk), url: raw || datasetPageUrl(dk), raw: !!raw }; })} dsOn={dsOn} toggleDataset={toggleDataset} dsColor={dsColor} short={short}
     subject={showV2 ? var2Label : subject} subjectSci={!showV2 && subjectSci} derived={derivedNote} countWord={countWord} unit={preSlice ? "root samples" : showV2 ? (var2Unit && var2Unit !== var2Label ? var2Unit : "") : (legendUnit ?? unitLabel)} domain={sectionBlank ? null : [`${legendClippedLow ? "≤ " : ""}${legendFmt(legendDomain[0])}`, `${legendClipped ? "≥ " : ""}${legendFmt(legendDomain[1])}`]} scaleNote={scaleNote} canRescale={canRescale} bar={rampCss(rampId)} count={showV2 ? hex2Rows.reduce((k: number, r: any) => k + Number(r.n), 0) : inView} countLabel={countLabel} status={status} ready={sliceCurrent && viewCount?.slice === sliceKey && !status.endsWith("…")} seaFloor={seaFloorOn}
     native={native} phone={phone} loading={plainStatus(status)} busy={busy || switching} open={sentenceOpen} onToggle={toggleSentence} countNote={lean && !preSlice && sel.realm === "bio" && denInfo(sel.den ?? "raw").excluded > 0 ? `${fmtN(denInfo(sel.den ?? "raw").excluded)} more observations are left out by the standardization` : null} extra={legendExtra}
     band={sentenceBand()} />);
@@ -3264,9 +3272,9 @@ export function App() {
         const u2 = var2Unit && var2Unit !== var2Label ? var2Unit : "";
         return <div className="hex-card hc2" style={{ left, top }} role="dialog" aria-label={`${subject} here`}>
           <button type="button" className="hc-x" aria-label="close" onClick={() => setHexCard(null)}>×</button>
-          <div className="hc2-t"><span className={subjectSci ? "sci" : undefined}>{subject}</span> · {both ? stageLabel : mapAnomDrawn ? "difference from normal" : String(STAT_LABEL[stat]).toLowerCase()}</div>
+          <div className="hc2-t"><span className={subjectSci ? "sci" : undefined}>{subject}</span> · {both ? stageLabel : mapAnomDrawn ? "difference from normal" : String(statLabel).toLowerCase()}</div>
           {h ? <>
-            {v1 != null && <div className="hc2-big">{shownVal(v1)}{!both && <small>{unitLabel}</small>}</div>}
+            {v1 != null && <div className="hc2-big">{shownVal(v1)}{!both && !detOnly && <small>{unitLabel}</small>}</div>}
             {v1 != null && !both && <div className="hc2-bar"><i style={{ width: `${pct(v1, dom1)}%` }} /></div>}
             <div className="hc2-s">{countText(h)}{yrs(h)}{hasStat && h.lo != null && !mapAnomDrawn && !both ? ` · range ${fmt(h.lo)}–${fmt(h.hi)}` : ""}</div>
           </> : <div className="hc2-s">no data here</div>}
@@ -3292,7 +3300,7 @@ export function App() {
         const years = g?.y0 == null ? "" : g.y0 === g.y1 ? String(g.y0) : `${g.y0} to ${g.y1}`;
         return <div className="hex-card" style={{ left, top }} role="dialog" aria-label="region details">
           <div className="hc-head"><b>{String(f.properties.name)}</b><button type="button" className="hc-x" aria-label="close" onClick={() => setRegionCard(null)}>×</button></div>
-          {hasStat && <div className="hc-big">{shownVal(sv)}{!both && <small>{[unitLabel, String(STAT_LABEL[stat])].filter(Boolean).join(", ")}</small>}</div>}
+          {hasStat && <div className="hc-big">{shownVal(sv)}{!both && <small>{statUnit(", ", false)}</small>}</div>}
           <div className="hc-sub">{g ? `${countText(g)}${years ? ` · ${years}` : ""}` : "No data for this selection"}</div>
         </div>;
       })()}

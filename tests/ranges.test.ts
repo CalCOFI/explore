@@ -1,6 +1,6 @@
 // the Refine panel's number boxes and year steps (explore#26, #27) — src/ranges.ts
 import { describe, expect, it } from "vitest";
-import { commitNum, ordered, stepYears, yearComplete, yearsInData, yearsNote, snaps } from "../src/ranges";
+import { commitNum, coversData, ordered, stepYears, yearComplete, yearsEdited, yearsInData, yearsNote, yearsOfData, snaps } from "../src/ranges";
 import { parseYears } from "../src/state";
 
 describe("commitNum — what a number box commits", () => {
@@ -46,7 +46,60 @@ describe("yearsInData — the year boxes stay inside the picked data's years", (
 describe("yearsNote — why the year boxes stop where they do", () => {
   it("one year", () => expect(yearsNote([2022, 2022])).toBe("This selection has data from 2022 only"));
   it("a range", () => expect(yearsNote([1951, 2023])).toBe("This selection has data from 1951 to 2023"));
-  it("nothing until the years are known", () => expect(yearsNote(null)).toBeNull());
+  it("nothing until the years are known", () => { expect(yearsNote(null)).toBeNull(); expect(yearsNote(null, true)).toBeNull(); });
+  // zeros counted: the span is the years SAMPLED, so the line must not claim data only where the species was found
+  it("the years sampled, where a sample without the species counts as 0", () => {
+    expect(yearsNote([1951, 2023], true)).toBe("This selection was sampled from 1951 to 2023");
+    expect(yearsNote([2022, 2022], true)).toBe("This selection was sampled in 2022 only");
+  });
+});
+
+// which years the boxes take (owner decision on review finding 64-4, 2026-12-15): a species caught only in 1998–2003 of a
+// survey that ran 1951–2023 was sampled, and counted as 0, in every other year — with zeros counted those years are data
+describe("yearsOfData — the years the boxes take", () => {
+  // sql/years.sql rows: n = records, n_samples = samples (the zero-filled ones included when zeros are counted)
+  const filled = [{ year: 1951, n: 0, n_samples: 40 }, { year: 1998, n: 3, n_samples: 52 }, { year: 2003, n: 1, n_samples: 48 }, { year: 2023, n: 0, n_samples: 31 }];
+  it("zeros counted: every year sampled, found or not", () => expect(yearsOfData(filled, true)).toEqual([1951, 2023]));
+  it("zeros left out: only the years with a record (the same query returns only those rows)", () => {
+    const found = filled.filter((r) => r.n > 0).map((r) => ({ ...r, n_samples: r.n }));
+    expect(yearsOfData(found, false)).toEqual([1998, 2003]);
+    expect(yearsOfData(filled, false)).toEqual([1998, 2003]);
+  });
+  it("one year of data, and none", () => {
+    expect(yearsOfData([{ year: 2022, n: 28, n_samples: 28 }], false)).toEqual([2022, 2022]);
+    expect(yearsOfData([], true)).toBeNull();
+    expect(yearsOfData([{ year: 2022, n: 0, n_samples: 0 }], true)).toBeNull();
+  });
+  it("a water variable (zeros are never filled): the years with a cast", () => {
+    expect(yearsOfData([{ year: 1949, n: 120, n_samples: 12 }, { year: 2023, n: 80, n_samples: 9 }], true)).toEqual([1949, 2023]);
+  });
+});
+
+// the boxes and the slider read the stored window CUT to the data's years; what an edit stores is the edit, never the cut
+describe("yearsEdited — a slider handle that did not move keeps the stored bound", () => {
+  // stored 1990–2023 over data 1985–2010: the slider draws 1990–2010
+  const stored: [number, number] = [1990, 2023], data: [number, number] = [1985, 2010], shown = yearsInData(stored, data);
+  it("the first handle moved: the last year stays 2023, not the 2010 drawn", () => expect(yearsEdited([1995, 2010], shown, stored, data)).toEqual([1995, 2023]));
+  it("the last handle moved: it is the edit", () => expect(yearsEdited([1990, 2005], shown, stored, data)).toEqual([1990, 2005]));
+  it("both moved", () => expect(yearsEdited([1992, 2004], shown, stored, data)).toEqual([1992, 2004]));
+  it("neither moved: the stored window, unchanged", () => expect(yearsEdited([1990, 2010], shown, stored, data)).toEqual([1990, 2023]));
+  it("no window set (all years over the data's span): the unmoved end stays open", () => {
+    const all: [number, number] = [1949, 2023];
+    expect(yearsEdited([1995, 2010], yearsInData(all, data), all, data)).toEqual([1995, 2023]);
+    expect(yearsEdited([1985, 2000], yearsInData(all, data), all, data)).toEqual([1949, 2000]);
+  });
+  it("a window that misses the data: the handles sit at the data's edge, and the one left there keeps its stored year", () => {
+    const old: [number, number] = [1960, 1970];
+    expect(yearsInData(old, data)).toEqual(old);
+    expect(yearsEdited([1985, 1992], old, old, data)).toEqual([1960, 1992]);
+  });
+});
+
+describe("coversData — a window over every year of the data is no filter", () => {
+  it("the data's own span, or wider", () => { expect(coversData([2022, 2022], [2022, 2022])).toBe(true); expect(coversData([1949, 2023], [1985, 2010])).toBe(true); expect(coversData([1985, 2010], [1985, 2010])).toBe(true); });
+  it("not a window that leaves a year out", () => { expect(coversData([1986, 2010], [1985, 2010])).toBe(false); expect(coversData([1985, 2009], [1985, 2010])).toBe(false); });
+  // the arrows of a one-year dataset used to store years=2022-2022, a filter that followed the person to the next pick
+  it("one year of data: its single year is the whole record", () => expect(coversData(ordered(2022, 2022), [2022, 2022])).toBe(true));
 });
 
 describe("snaps — when the note shows", () => {

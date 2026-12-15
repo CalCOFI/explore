@@ -85,9 +85,10 @@ export const citationOf = (d: Row) => s(d.citation_main);
 export const NO_CITATION = "no citation in this release — the dataset's provider question is open";
 
 /** one dataset's block in the download bundle's CITATION.md — the shape bundle.ts has always written
- *  (WS-A3 must not change it), lifted here so every other surface reuses it. */
+ *  (WS-A3 must not change it), lifted here so every other surface reuses it. One line was added since: the provider's
+ *  data sharing agreement, only for a dataset that has one, so the terms leave with the data */
 export function citationMd(d: Row): string {
-  return `## ${d.dataset_name ?? d.dataset_key} (\`${d.dataset_key}\`)\n\n${d.citation_main ? `${d.citation_main}\n\n` : ""}${d.citation_others ? `Also cite: ${d.citation_others}\n\n` : ""}${d.license ? `License: ${d.license}  \n` : ""}${d.pi_names ? `PIs: ${d.pi_names}  \n` : ""}${d.link_data_source ? `Source: ${d.link_data_source}  \n` : ""}${d.link_calcofi_org ? `CalCOFI: ${d.link_calcofi_org}\n` : ""}Page: ${datasetPageUrl(String(d.dataset_key))}\n`;
+  return `## ${d.dataset_name ?? d.dataset_key} (\`${d.dataset_key}\`)\n\n${d.citation_main ? `${d.citation_main}\n\n` : ""}${d.citation_others ? `Also cite: ${d.citation_others}\n\n` : ""}${d.license ? `License: ${d.license}  \n` : ""}${agreementUrl(d) ? `Data sharing agreement: ${agreementUrl(d)}  \n` : ""}${d.pi_names ? `PIs: ${d.pi_names}  \n` : ""}${d.link_data_source ? `Source: ${d.link_data_source}  \n` : ""}${d.link_calcofi_org ? `CalCOFI: ${d.link_calcofi_org}\n` : ""}Page: ${datasetPageUrl(String(d.dataset_key))}\n`;
 }
 
 /** one dataset as plain text for the clipboard: the citation first, then only the fields that exist */
