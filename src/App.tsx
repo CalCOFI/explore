@@ -32,7 +32,7 @@ import { Picker, type PickerItem, type GroupOpt } from "./picker";
 import { Menu, Group, NumInput, YearRange, YearSlider } from "./ui";
 import { ordered, yearComplete, yearsInData, yearsNote, yearsOfData, yearsEdited, coversData } from "./ranges";
 import { parseGridKey } from "./gridkey";
-import { areaLabel, lineKeys, lineItemsOf, linesArea, polyFeature, simplifyPath, parseArea, areaSql, areaToUrl, areaWord, boxFeature, featuresBbox, pickedArea, regionOutline, regionsOfFeature, resolveArea, PATTERN_WORD, type Area } from "./area";
+import { areaAtRes, areaLabel, lineKeys, lineItemsOf, linesArea, polyFeature, simplifyPath, parseArea, areaSql, areaToUrl, areaWord, boxFeature, featuresBbox, pickedArea, regionOutline, regionsOfFeature, resolveArea, PATTERN_WORD, type Area } from "./area";
 import { RegionPicker } from "./regionpicker";
 import { DataPreview } from "./datapreview";
 import type { ColumnPick } from "./previewcols";
@@ -72,7 +72,7 @@ import { PhytoPanel, PhytoPreview, PhytoTitle, PhytoYears, phytoWords, usePhyto,
 import { PHYTO_BBOX, PHYTO_LAYER, phytoLayers, phytoTip, pooledStations } from "./phytomap";
 import { groupSiteObs, pacificTime, taxonLabel, utcTime, type SiteObsRow, type SiteObsSample } from "./siteobs";
 import {
-  DEFAULTS, resetPatch, denN, DEN_SHORT, fromUrl, toUrl, defaultStage, defaultDen, LENSES, LENS_TITLE, LENS_SHORT, LENS_DESC, LENS_ICON, RES_KM, INTERPS, INTERP_LABEL, INTERP_WORD, INTERP_HOW, SURFACES, SURFACE_LABEL, GRAIN_LABEL, GRAIN_HOW, type Surface, type Grain, ENV_VARS_FALLBACK, VAL_COL, DEN_LABEL, DEN_HOW, SHF_NOTE, STAT_LABEL, YEAR_OPEN, MAP_HOME,
+  DEFAULTS, resetPatch, denN, DEN_SHORT, fromUrl, toUrl, defaultStage, defaultDen, LENSES, LENS_TITLE, LENS_SHORT, LENS_DESC, LENS_ICON, RES_KM, plottedDatasets, finestFor, effectiveRes, NO_FINE_HEX, INTERPS, INTERP_LABEL, INTERP_WORD, INTERP_HOW, SURFACES, SURFACE_LABEL, GRAIN_LABEL, GRAIN_HOW, type Surface, type Grain, ENV_VARS_FALLBACK, VAL_COL, DEN_LABEL, DEN_HOW, SHF_NOTE, STAT_LABEL, YEAR_OPEN, MAP_HOME,
   type Sel, type Lens, type Den, type Stat, type PickerRow, type PanelId,
 } from "./state";
 type FigureId = PanelId | "map"; // what exports PNG · SVG · CSV from a header: every panel, and the map from its own ⬇
@@ -562,7 +562,14 @@ export function App() {
       .then((j: SpatialLayers) => setSpatialLayers(mergeRegistry(j, spatialFallback as unknown as SpatialLayers)))
       .catch(() => console.log("spatial_layers.json: not in this release — using the bundled registry"));
   }, [version]);
-  const area = useMemo(() => parseArea(sel.area), [sel.area]); // the Area filter (src/area.ts, explore#20)
+  // the hexagon size IN FORCE (state.ts effectiveRes): the chosen `sel.res`, held to the finest size the plotted data
+  // supports (LONG_SAMPLE_DS). Derived, never written to `sel`: the link keeps the choice. Read only once the pick's own
+  // rows are in; `hexRes` is what the map, the queries, the labels and the downloads use
+  const minHex = useMemo(() => finestFor(sel.realm === "bio" && sliceKey === `bio:${sel.taxon}` ? plottedDatasets(picker, sel.stage, sel.datasets) : [], sel.pool),
+    [picker, sliceKey, sel.realm, sel.taxon, sel.stage, sel.datasets, sel.pool]);
+  const hexRes = effectiveRes(sel.res, minHex);
+  // the Area filter (src/area.ts, explore#20); a one-hexagon area from a finer size than the one in force is left out (areaAtRes)
+  const area = useMemo(() => areaAtRes(parseArea(sel.area), hexRes), [sel.area, hexRes]);
   const [areaRegionMode, setAreaRegionMode] = useState(false);
   const [regAll, setRegAll] = useState(false);
   // the polygon layers are heavy (all layers, simplified): the Regions lens and a region Area need them
@@ -773,7 +780,7 @@ export function App() {
   const areaWaits = area?.kind === "region" && area.names?.length === 1 && (!areaRegions || areaResolved !== area);
   const [areaFilter, setAreaFilter] = useState<{ key: string; sql: string } | null>(null);
   useEffect(() => {
-    if (!sel.area || areaWaits) return;
+    if (!sel.area || !area || areaWaits) return; // no area in force (none that parses, or a hexagon left out at this size): areaClause is TRUE without a filter
     const sql = areaSql(area, { gridKeys, allKeys, spatialSrc: q(REG.sample_spatial) });
     if (sql == null || (area?.kind === "region" && !catalog)) return;
     let live = true;
@@ -799,7 +806,7 @@ export function App() {
   useEffect(() => { if (!regionCard) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setRegionCard(null); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [regionCard]);
   useEffect(() => { setRegionCard(null); }, [sel.lens, sel.layer]);
   useEffect(() => { if (!hexCard) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setHexCard(null); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [hexCard]);
-  useEffect(() => { setHexCard(null); }, [sel.lens, sel.res, sel.var, sel.taxon]);
+  useEffect(() => { setHexCard(null); }, [sel.lens, hexRes, sel.var, sel.taxon]);
   // the Observations layer's click card (`obs=`, Ben 2026-11-16): what was recorded at one site and when — the dot's samples
   // read back with every taxon they hold (sql/site_obs.sql) or, for water, the slice's own rows (site_obs_env.sql); src/siteobs.ts
   const [obsCard, setObsCard] = useState<{ lon: number; lat: number; x: number; y: number; ll?: [number, number]; rows: SiteObsSample[] | null; nRows: number; err?: string } | null>(null);
@@ -904,10 +911,10 @@ export function App() {
   useEffect(() => {
     if (!var2Ready) { setHex2Rows([]); return; }
     let live = true;
-    engine.exec(`SELECT ${hexExpr(sel.res)} AS hex, avg(value) AS mean, median(value) AS med, count(obs_id) AS n FROM slice2 WHERE hex7 IS NOT NULL AND ${where2} GROUP BY 1`, "hex2")
+    engine.exec(`SELECT ${hexExpr(hexRes)} AS hex, avg(value) AS mean, median(value) AS med, count(obs_id) AS n FROM slice2 WHERE hex7 IS NOT NULL AND ${where2} GROUP BY 1`, "hex2")
       .then((r) => { if (live) setHex2Rows(r); }).catch((e) => { console.error(e); if (live) setVar2Err(e.message); });
     return () => { live = false; };
-  }, [var2Ready, sel.res, where2]);
+  }, [var2Ready, hexRes, where2]);
   const hex2Map = useMemo(() => new Map(hex2Rows.map((r) => [String(r.hex), r])), [hex2Rows]);
   const [var2Ds, setVar2Ds] = useState<string[]>([]);
   useEffect(() => {
@@ -992,7 +999,7 @@ export function App() {
   // a water variable keeps its depth band: a hexagon's mean over every depth bin is not an envelope of its mean over 0–10 m, so opening the depth
   // filter would have painted a surface map entirely in the top colour. Counts and densities open every filter.
   const fullOv = { ...FULL_EXTENT, ...(sel.realm === "env" ? { d0: params.d0, d1: params.d1 } : {}) };
-  const fullKey = sliceKey ? JSON.stringify([sliceKey, sel.lens, sel.lens === "hex" ? sel.res : null, sel.lens === "region" ? sel.layer : null, anomMap ? climBase : null, { ...params, ...fullOv }]) : null;
+  const fullKey = sliceKey ? JSON.stringify([sliceKey, sel.lens, sel.lens === "hex" ? hexRes : null, sel.lens === "region" ? sel.layer : null, anomMap ? climBase : null, { ...params, ...fullOv }]) : null;
   useEffect(() => {
     if (!sliceKey || !sliceCurrent || areaPending || (sel.realm === "bio" && !sel.den)) return;
     const g = gen.current;
@@ -1017,13 +1024,13 @@ export function App() {
       // the ramp's fixed window: the same lens with the When / Where / depth filters opened, once per variable and hexagon size
       // (the filters change what is drawn, never what a colour means — Mark, 2026-11-12). Only the lenses that draw one value per place.
       if ((lens === "hex" || lens === "station" || lens === "contour") && fullKey && fullDone.current !== fullKey) {
-        const fr = await engine.query(lens === "hex" ? "hex" : "station", lens === "hex" ? { ...mp, ...fullOv, hex: hexExpr(sel.res) } : lens === "contour" ? { ...mp, ...fullOv } : { ...params, ...fullOv });
+        const fr = await engine.query(lens === "hex" ? "hex" : "station", lens === "hex" ? { ...mp, ...fullOv, hex: hexExpr(hexRes) } : lens === "contour" ? { ...mp, ...fullOv } : { ...params, ...fullOv });
         if (stale()) return;
         fullDone.current = fullKey; setFullRows({ key: fullKey, rows: asView(fr) });
       }
       const need_station = !opened.current || lens === "station" || lens === "contour"; // the contour lens interpolates the station summary
       if (need_station) { const r = await engine.query("station", lens === "contour" ? mp : params); if (stale()) return; setStationRows(asView(r)); }
-      if (lens === "hex") { const r = await engine.query("hex", { ...mp, hex: hexExpr(sel.res), ...(area?.kind === "hex" ? { area_filter: "TRUE" } : {}) }); if (stale()) return; setHexRows(asView(r)); }
+      if (lens === "hex") { const r = await engine.query("hex", { ...mp, hex: hexExpr(hexRes), ...(area?.kind === "hex" ? { area_filter: "TRUE" } : {}) }); if (stale()) return; setHexRows(asView(r)); }
       // the sites: the Contours inputs at the site grain (the anomaly when one is drawn), and the Observations layer in any lens (`obs=`)
       const siteInputs = lens === "contour" && sel.grain === "site" && sel.interp !== "tps";
       if (siteInputs || sel.obs) { const r = await engine.query("contour_cast", siteInputs ? mp : params); if (stale()) return; setCastRows(r); }
@@ -1111,7 +1118,7 @@ export function App() {
       } else setDisplayLens(lens);
       setStatus("ready");
     })().catch((e) => { console.error(e); setStatus(`error: ${e.message}`); });
-  }, [sliceKey, sliceCurrent, sel.lens, sel.res, sel.layer, sel.line, sel.cruise, sel.grain, sel.interp === "tps", !!sel.obs, params, anomMap, climBase]);
+  }, [sliceKey, sliceCurrent, sel.lens, hexRes, sel.layer, sel.line, sel.cruise, sel.grain, sel.interp === "tps", !!sel.obs, params, anomMap, climBase]);
 
   // the Effort layer (`effort=on`): sample_track for the selected datasets in the time window and the When step's cruises, for
   // the shown cruise in the cruise lens (sql/effort_track.sql). Its own effect on its own parameters, never the taxon, the variable or the depth band: effort
@@ -1345,13 +1352,13 @@ export function App() {
   }, [sel.lens, sel.layer, sel.cruise, sel.line, sel.area, layerFeatures, regionStats, track, grid, areaOutline]);
   const lineThreadsAll = useMemo(() => lineThreads(grid), [grid]); // the Lines layer (`lines=on`)
   const layerInputs = useMemo((): LayerInputs => ({
-    lens: displayLens, res: sel.res, stat: preSlice ? "n" : stat, grid, station: stationMap, hex: hexShown as any,
+    lens: displayLens, res: hexRes, stat: preSlice ? "n" : stat, grid, station: stationMap, hex: hexShown as any,
     hexSel: hexCard?.cell ?? (area?.kind === "hex" ? area.cell : null), hexHover, stationHover, region: { features: layerFeatures, stats: regionStats, stationTo: regionStation, centroid: centroids, selected: sel.region },
     cruise: { track, samples: cruiseSamplesT as any, time: reducedMotion ? 1250 : timeRef.current },
     section: { line: sel.line, cruiseStations },
     contour: contourInputs,
     duration, domain, ramp: rampId, dataOn: sel.data, dataOpacity: sel.datao ?? 1, obs: sel.obs ? { rows: castRows as any[], color: sel.obs } : null, lines: sel.lines ? lineThreadsAll : null, effort: sel.effort ? effortPaths : null, beforeId: dataBeforeId, selectedStation: sel.station, area: areaOutline, areaPick, dark: theme === "dark", highlight: hoverCruise?.pts ?? null,
-  }), [displayLens, sel.res, stat, preSlice, grid, stationMap, hexShown, layerFeatures, regionStats, regionStation, centroids, sel.region, track, cruiseSamples, sel.line, cruiseStations, domain, sel.station, contourInputs, rampId, sel.data, sel.datao, sel.obs, castRows, sel.lines, lineThreadsAll, sel.effort, effortPaths, dataBeforeId, areaOutline, areaPick, theme, hexCard?.cell, hexHover, stationHover, area, hoverCruise]);
+  }), [displayLens, hexRes, stat, preSlice, grid, stationMap, hexShown, layerFeatures, regionStats, regionStation, centroids, sel.region, track, cruiseSamples, sel.line, cruiseStations, domain, sel.station, contourInputs, rampId, sel.data, sel.datao, sel.obs, castRows, sel.lines, lineThreadsAll, sel.effort, effortPaths, dataBeforeId, areaOutline, areaPick, theme, hexCard?.cell, hexHover, stationHover, area, hoverCruise]);
   inputsRef.current = layerInputs;
   const layers = useMemo(() => buildLayers(layerInputs), [layerInputs]);
   // the four pooled regions, in place of the data layers
@@ -1625,6 +1632,7 @@ export function App() {
   const [topCard, setTopCard] = useState<PanelId | null>(null);
   const [dockTab, setDockTab] = useState<PanelId>("years");
   const dockSeen = useRef<PanelId[]>([]);
+  const dockWant = useRef<PanelId | null>(null);   // the tab whose pill was just clicked: it opens in front
   const [sheet, setSheet] = useState<{ panel: PanelId; detent: Detent }>({ panel: "select", detent: "peek" });
   const [depthPulse, setDepthPulse] = useState(false);
   const [depthDs, setDepthDs] = useState<DepthRow[]>([]);
@@ -1851,26 +1859,28 @@ export function App() {
   // Share › Copy code and the bundle hand over the depth × time card's statements while it is open (src/reproduce.ts)
   const dtRepro = dtWant ? { base: climBase, clim: climMs } : null;
   // the region columns of the downloads: the Where regions, else the Regions view's layer (Betty 2026-11-10)
-  const var2Cols = var2Ready && sel.lens === "hex" ? { key: sel.var2!, hex: hexExpr(sel.res), km: RES_KM[sel.res].replace(/[~ km]/g, ""), where: where2 } : null;
+  // the selection as the downloads and the copied code read it: the hexagon size in force, not the one the link carries
+  const selDrawn = useMemo<Sel>(() => (hexRes === sel.res ? sel : { ...sel, res: hexRes }), [sel, hexRes]);
+  const var2Cols = var2Ready && sel.lens === "hex" ? { key: sel.var2!, hex: hexExpr(hexRes), km: RES_KM[hexRes].replace(/[~ km]/g, ""), where: where2 } : null;
   const regionCols = area?.kind === "region" ? { layer: area.layer, names: area.names, src: q(REG.sample_spatial) }
     : sel.lens === "region" && sel.layer ? { layer: sel.layer, names: null, src: q(REG.sample_spatial) } : null;
   // the downloads' file names say which subset they hold (src/filename.ts): the pick, its stage and units, every filter in force, the view
   const fileName = (ext: string) => subsetName({
     what: whatSel?.label ?? (sel.realm === "bio" ? sel.taxon : sel.var), realm: sel.realm, stage: multi && sel.stage === ALL_STAGES ? "all stages" : sel.stage, den: sel.den, zeros: sel.zeros,
     years: sel.years, months: sel.months, yearOpen: YEAR_OPEN, q: sel.q, depth: depthAvail ? sel.depth : null, depthDefault: DEFAULTS.depth,
-    area: sel.area, cruises: sel.cruises, datasets: sel.datasets, nDatasets: dsChoices.length, dsShort: (dk) => DS_PLAIN[dk]?.[0] ?? short(dk),
-    lens: sel.lens, res: sel.res, layer: sel.layer, cruise: sel.cruise, line: sel.line, var2: var2Cols ? sel.var2 : null,
+    area: area ? sel.area : null, cruises: sel.cruises, datasets: sel.datasets, nDatasets: dsChoices.length, dsShort: (dk) => DS_PLAIN[dk]?.[0] ?? short(dk),
+    lens: sel.lens, res: hexRes, layer: sel.layer, cruise: sel.cruise, line: sel.line, var2: var2Cols ? sel.var2 : null,
     release: version ?? "release", date: new Date().toISOString().slice(0, 10).replace(/-/g, ""),
   }, ext);
   const download = async () => {
     if (!catalog || !version || bundling) return;
     try {
       const lensTemplate = sel.lens === "hex" ? "hex" : sel.lens === "region" ? "region" : sel.lens === "cruise" ? "cruise" : sel.lens === "section" ? (sel.realm === "env" ? "section" : "section_bio") : "station";
-      const lensParams: Record<string, any> = sel.lens === "hex" ? { hex: hexExpr(sel.res) } : sel.lens === "region" ? { layer: sel.layer } : sel.lens === "section" ? { line: sel.line, cruise: sel.cruise } : {};
+      const lensParams: Record<string, any> = sel.lens === "hex" ? { hex: hexExpr(hexRes) } : sel.lens === "region" ? { layer: sel.layer } : sel.lens === "section" ? { line: sel.line, cruise: sel.cruise } : {};
       const summary = sel.lens === "hex" ? hexRows : sel.lens === "region" ? regionRows : sel.lens === "cruise" ? cruiseRows : sel.lens === "section" ? sectionCells : stationRows;
       const { blob, name } = await buildBundle({
-        sel, version, catalog, params, lensParams, lensTemplate, grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both, summary: summary as Row[], summaryKey: sel.lens, grid, regionFeatures: layerFeatures,
-        datasets, regionCols, var2Cols, colPick, unit: unitLabel, envFile: sel.realm === "env" ? envReg(sel.var) : null, bioSrcName: REG.obs_bio, hexRes: sel.res, onStatus: setBundling, fileName: fileName("zip"),
+        sel: selDrawn, version, catalog, params, lensParams, lensTemplate, grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both, summary: summary as Row[], summaryKey: sel.lens, grid, regionFeatures: layerFeatures,
+        datasets, regionCols, var2Cols, colPick, unit: unitLabel, envFile: sel.realm === "env" ? envReg(sel.var) : null, bioSrcName: REG.obs_bio, hexRes, onStatus: setBundling, fileName: fileName("zip"),
       });
       (window as any).__lastBundle = { name, bytes: blob.size };
       saveBlob(blob, name);
@@ -1883,10 +1893,10 @@ export function App() {
   // scripts/lean_check.mjs compares the downloads with what the view draws: the lens rows and the panel's counts
   (window as any).__view = { lens: displayLens, stationRows, hexRows, regionRows, cruiseRows, sectionCells, cruiseSamples, yearRows, depthRows, inView, viewCount, areaPending, sliceKey, sel };
   const lensTpl = () => sel.lens === "hex" ? "hex" : sel.lens === "region" ? "region" : sel.lens === "cruise" ? "cruise" : sel.lens === "section" ? (sel.realm === "env" ? "section" : "section_bio") : "station";
-  const lensPar = (): Record<string, any> => sel.lens === "hex" ? { hex: hexExpr(sel.res) } : sel.lens === "region" ? { layer: sel.layer } : sel.lens === "section" ? { line: sel.line, cruise: sel.cruise } : {};
+  const lensPar = (): Record<string, any> => sel.lens === "hex" ? { hex: hexExpr(hexRes) } : sel.lens === "region" ? { layer: sel.layer } : sel.lens === "section" ? { line: sel.line, cruise: sel.cruise } : {};
   const copy = async (kind: "sql" | "r" | "py") => {
     if (!catalog || !version) return;
-    const text = copyAs(kind, { sel, catalog, version, params, lensParams: lensPar(), lensTemplate: lensTpl(), grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both });
+    const text = copyAs(kind, { sel: selDrawn, catalog, version, params, lensParams: lensPar(), lensTemplate: lensTpl(), grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both });
     try { await navigator.clipboard.writeText(text); setStatus(`copied ${kind.toUpperCase()} (${text.length.toLocaleString()} chars)`); } catch { setStatus("clipboard blocked"); }
     (window as any).__lastCopy = text;
   };
@@ -1896,7 +1906,7 @@ export function App() {
     if (!catalog || !version || bundling) return;
     setBundling("preparing CSV…");
     try {
-      const { blob, name, n } = await buildObservationsCsv({ sel, version, catalog, params, lensParams: lensPar(), lensTemplate: lensTpl(), grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both }, { regionCols, var2Cols, colPick, fileName: fileName("csv") });
+      const { blob, name, n } = await buildObservationsCsv({ sel: selDrawn, version, catalog, params, lensParams: lensPar(), lensTemplate: lensTpl(), grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both }, { regionCols, var2Cols, colPick, fileName: fileName("csv") });
       saveBlob(blob, name); setStatus(`saved ${name} · ${fmtN(n)} rows`); trackEvent("export", { panel: "select", kind: "observations-csv" });
     } catch (e: any) { console.error(e); setStatus(`CSV error: ${e.message}`); }
     setBundling(null);
@@ -2156,20 +2166,28 @@ export function App() {
   </div>;
   const lensOptions = <>
     {sel.lens === "hex" && (() => {
-      const setRes = (r: number) => { if (r !== sel.res) { lensClickAt.current = performance.now(); setSel({ res: r, ...(area?.kind === "hex" ? { area: null } : {}) }); } };
-      const SIZE: Record<number, string> = { 3: "60 km", 4: "23 km", 5: "8.5 km", 6: "3.2 km", 7: "1.2 km" };
+      // a click on the size in force changes nothing; a new size drops a one-hexagon area, in force or left out (areaAtRes)
+      const setRes = (r: number) => { if (r !== hexRes) { lensClickAt.current = performance.now(); setSel({ res: r, ...(sel.area?.startsWith("hx:") ? { area: null } : {}) }); } };
+      const size = (r: number) => RES_KM[r].replace("~", "");
       // option B (Betty 2026-11-10): a row of hex buttons, each drawn at its relative size — the size is the picture
       const PX: Record<number, number> = { 3: 28, 4: 22, 5: 17, 6: 13, 7: 10 };
       return <div className="opt hexres hexres-b">
-        <div className="hr-head"><span className="k">Choose hexagon size</span></div>
+        <div className="hr-head">
+          <span className="k">Choose hexagon size</span>
+          <span className="hx-info">
+            <button type="button" aria-label="About hexagon size"><Icon name="ui-about" size="0.95rem" /></button>
+            <span className="hx-card">Sizes are the approximate width of one hexagon, from flat side to flat side.
+              <a href="https://h3geo.org/docs/core-library/restable/" target="_blank" rel="noopener noreferrer">About the H3 hexagon grid</a></span>
+          </span>
+        </div>
         <div className="hr-row" role="radiogroup" aria-label="hexagon size">
-          {[7, 6, 5, 4, 3].map((r) => <button key={r} type="button" role="radio" aria-checked={r === sel.res} className={r === sel.res ? "on" : ""}
-            title={`about ${SIZE[r]} across one side`} onClick={() => setRes(r)}>
+          {[7, 6, 5, 4, 3].map((r) => <button key={r} type="button" role="radio" aria-checked={r === hexRes} className={r === hexRes ? "on" : ""}
+            disabled={r > minHex} title={r > minHex ? undefined : `about ${size(r)} across`} aria-label={r > minHex ? `${size(r)}. ${NO_FINE_HEX}` : undefined} onClick={() => setRes(r)}>
             <svg width={PX[r]} height={PX[r]} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 21.1 6.75v10.5L12 22.5 2.9 17.25V6.75Z" /></svg>
-            <span>{r === 3 ? SIZE[r] : SIZE[r].replace(" km", "")}</span>
+            <span>{r === 3 ? size(r) : size(r).replace(" km", "")}</span>
           </button>)}
         </div>
-        <div className="hr-ends"><span>Detailed</span><span>Broad</span></div>
+        <div className="hr-ends"><span>Detailed</span><span>Broad</span>{minHex < 7 && <span className="hx-why" aria-hidden="true">{NO_FINE_HEX}</span>}</div>
       </div>;
     })()}
     {sel.lens === "hex" && anomControl}
@@ -2678,7 +2696,7 @@ export function App() {
         {var2State === "elsewhere"
           ? <div className="v2-how v2-else">Shown in the Hexagon view: it is compared hexagon by hexagon, and is not in this view's map or downloads. <button type="button" className="linkish" onClick={() => setSel({ lens: "hex" })}>Show</button></div>
           : <>
-            <div className="v2-how">Matched by hexagon ({RES_KM[sel.res]}), same years, seasons, area and depth ({sel.depth[0]}–{sel.depth[1]} m).</div>
+            <div className="v2-how">Matched by hexagon ({RES_KM[hexRes]} across), same years, seasons, area and depth ({sel.depth[0]}–{sel.depth[1]} m).</div>
             {var2Err ? <div className="v2-err">{var2Err}</div>
               : !var2Ready ? <div className="v2-how">loading {var2Label}…</div>
               : null}
@@ -2713,7 +2731,7 @@ export function App() {
   </Group>;
   // the area in force, named (area.ts areaLabel): the Where step's first line, so "Full survey" never looks chosen while a
   // region, a line, a drawing or a hexagon is the area — and each way below replaces it (review 2026-11-16)
-  const areaNow = areaLabel(area, RES_KM[sel.res]);
+  const areaNow = areaLabel(area, RES_KM[hexRes]);
   const whereNow = <div className={`where-now${areaNow ? " on" : ""}`} role="status">
     {areaNow ? <><span className="k">Area</span><b title={areaNow}>{areaNow}</b><button type="button" className="linkish" onClick={() => { clearArea(); setAreaLayerPick(null); }} title="back to the full survey">Clear</button></>
       : <><span className="k">Area</span><b>Full survey</b><span className="hint">every sample</span></>}
@@ -2846,7 +2864,7 @@ export function App() {
   const depthBody = (wide: boolean) => <DepthStrip rows={depthRows} band={sel.depth} theme={theme} unit={unitLabel} empty={depthEmpty} onBand={(b) => setSel({ depth: b ?? [0, 500] })} byDataset={wide && depthDs.length ? { rows: depthDs, color: dsColor, short } : null} />;
   // the Data preview (Betty 2026-11-28): the Download CSV's row count and first rows, in the bottom dock beside Time
   const previewBody = phytoOn ? <PhytoPreview v={phyto} /> : <DataPreview sliceKey={sliceKey} unit={unitLabel} opts={{ regionCols, var2Cols }} colPick={colPick} onColPick={setColPick}
-    ctx={catalog && version && sliceCurrent && !areaPending && !(sel.realm === "bio" && !sel.den) ? { sel, version, catalog, params, lensParams: lensPar(), lensTemplate: lensTpl(), grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both } : null} />;
+    ctx={catalog && version && sliceCurrent && !areaPending && !(sel.realm === "bio" && !sel.den) ? { sel: selDrawn, version, catalog, params, lensParams: lensPar(), lensTemplate: lensTpl(), grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both } : null} />;
   const yearsBody = phytoOn ? <PhytoYears v={phyto} sel={sel} setSel={setSel} years={years} yearMax={yearMax} theme={theme} /> : <YearStrip rows={yearRows} monthRows={monthRows} seasonRows={seasonRows} cruiseSeasons={cruiseSeasons} quarters={sel.q} onNeedMonths={setNeedMonths} years={years} months={sel.months} yearMax={yearMax} theme={theme} mode={seriesMode} unit={unitLabel} stat={stat} log={ylog} ramp={seriesRampId} countWord={countWord}
     view={sel.yview} onView={(v) => setSel({ yview: v })} onYears={(y, m) => setSel({ years: y ?? [1949, YEAR_OPEN], months: y ? m ?? null : null })} gantt={gantt} />;
   const sectionNote = `line ${sel.line} · ${sel.realm === "env" ? `depth section · cruise ${sel.cruise ?? "—"}${shipAfter(cruiseRef, sel.cruise)}${sel.anom && climCells ? ` · the difference from the ${climWord} ${baselineWord(climBase, cruiseMonthOf(sel.cruise))} normal` : ""}` : "station by year · all cruises · the tows are depth-integrated, so the axis is year"}`; // shown as the dock tab's tooltip, not as a line of its own over the plot
@@ -2974,7 +2992,7 @@ export function App() {
   const dock = lean && !phone;
   const dockTabs: PanelId[] = !dock ? [] : [!folded("years") && "years", !folded("preview") && "preview", cardOpen.section && !minCards.section ? "section" : cardOpen.cruise && !minCards.cruise ? "cruise" : false, !folded("depthtime") && sel.realm === "env" && !phytoOn && "depthtime"].filter(Boolean) as PanelId[];
   const dockKey = dockTabs.join(",");
-  useEffect(() => { const prev = dockSeen.current; dockSeen.current = dockTabs; const added = dockTabs.filter((t) => !prev.includes(t) && !(t === "preview" && !prev.length)); /* the page opens on Time, so no preview query runs until it is asked for */ if (added.length) setDockTab(added[added.length - 1]); }, [dockKey]);
+  useEffect(() => { const prev = dockSeen.current; dockSeen.current = dockTabs; const added = dockTabs.filter((t) => !prev.includes(t) && !(t === "preview" && !prev.length)); /* the page opens on Time, so no preview query runs until it is asked for */ const want = dockWant.current; dockWant.current = null; if (want) setDockTab(want); else if (added.length) setDockTab(added[added.length - 1]); }, [dockKey]);
   const dockActive: PanelId | null = dockTabs.includes(dockTab) ? dockTab : dockTabs[0] ?? null;
   const yearsOpen = dock ? dockTabs.length > 0 : !folded("years"), depthOpen = !folded("depth") && !phytoOn, selectOpen = !folded("select");
   const resultUp = dock ? false : (cardOpen.section && !minCards.section) || (cardOpen.cruise && !minCards.cruise);
@@ -3023,6 +3041,17 @@ export function App() {
   const docks: Record<PanelId, Dock> = { select: "left", depth: "right", years: "bottom", section: "bottom", cruise: "bottom", station: "right", timing: "right", layers: "right", depthtime: "bottom", preview: "bottom" };
   const closeCard: Partial<Record<CardId, () => void>> = { station: () => setSel({ station: null }), timing: () => setAdvanced(false), layers: () => setLayersOpen(false) };
   const isRail = (id: PanelId) => id === "select" || id === "depth" || id === "years" || id === "depthtime" || id === "preview"; // folds in the URL
+  // the dock's tabs share one panel, so its minimise puts them all away together, and either the Time or the Data
+  // preview pill brings both back with that one in front (Betty 2026-12-08)
+  const collapseDock = () => {
+    setSelRaw((s) => ({ ...s, hide: [...s.hide, ...dockTabs.filter((t) => isRail(t) && !s.hide.includes(t))] }));
+    dockTabs.filter((t) => !isRail(t)).forEach((t) => minCard(t as CardId));
+  };
+  const restoreDock = (id: "years" | "preview") => {
+    if (!dock) { toggleFold(id); return; }
+    dockWant.current = id; setDockTab(id); setTopCard(id);
+    setSelRaw((s) => ({ ...s, hide: s.hide.filter((h) => h !== "years" && h !== "preview") }));
+  };
   const dockLabels: Partial<Record<PanelId, string>> = { years: "Time", preview: "Data preview", section: "Section", cruise: "Cruise series", depthtime: "Anomaly" };
   const dockTitle = <span className="dock-tabs" role="tablist">
     {dockTabs.map((t) => <button key={t} type="button" role="tab" aria-selected={t === dockActive} className={t === dockActive ? "on" : ""} onClick={() => { setDockTab(t); setTopCard(t); }}><Icon name={icons[t]} />{dockLabels[t]}</button>)}
@@ -3035,7 +3064,7 @@ export function App() {
     const inDock = dock && dockTabs.includes(id);
     if (inDock && id !== dockActive) return null;
     const tourId = id === "select" ? "rail" : id === "years" ? "years" : id === "depth" ? "depth" : id === "station" ? "station" : id === "layers" ? "layers-card" : undefined;
-    return <Panel key={id} id={id} title={inDock ? dockTitle : titles[id]} icon={icons[id]} boxRef={mapBox} defaults={panelBox[id]} dock={docks[id]} collapsed={false} onCollapse={() => (isRail(id) ? toggleFold(id) : minCard(id as CardId))}
+    return <Panel key={id} id={id} title={inDock ? dockTitle : titles[id]} icon={icons[id]} boxRef={mapBox} defaults={panelBox[id]} dock={docks[id]} collapsed={false} onCollapse={() => (inDock ? collapseDock() : isRail(id) ? toggleFold(id) : minCard(id as CardId))}
       maximized={maxId === id} onMax={() => toggleMax(id)} onClose={isRail(id) ? undefined : closeCard[id as CardId]} actions={actions(id)} exportable={noExport(id) ? undefined : exportItems(id)}
       raised={topCard === id} onTouch={() => setTopCard(id)} onRect={id === "select" ? setSelectRect : undefined} avoid={docks[id] === "bottom" ? selectBox : undefined} autoHeight={id === "select" || id === "preview" || id === "station" || id === "timing" || id === "layers"} fullHeight={id === "select" && lean && !phone} minWidth={id === "select" ? 260 : 180} minHeight={id === "select" ? 200 : 100} data-tour={tourId}>{body(id)}</Panel>;
   };
@@ -3056,8 +3085,8 @@ export function App() {
     title: dtWant ? "the difference from the 1993–2013 normal by depth and cruise season, under the current filters" : `no depth × time anomaly for this pick — ${dtEmpty({ realm: sel.realm, cast: isCast, anomAvail, anomWhyNot, rows: null }) ?? ""}`,
     label: <><b>Anomaly</b> depth × time</>, onRestore: () => toggleFold("depthtime") };
   const pillYears: [number, number] = phytoOn ? [phyto.f.from, phyto.f.to] : years; // the pooled samples have their own span
-  const bottomPills: EdgePill[] = [...(folded("years") ? [{ id: "years", icon: "ui-years", "data-tour": "years", title: "open the years", label: <><b>Time</b> {pillYears[0]}–{pillYears[1]}{!phytoOn && <Sparkline values={yearsSpark} />}</>, onRestore: () => toggleFold("years") } as EdgePill] : []),
-    ...(dock && folded("preview") ? [{ id: "preview", icon: "ui-data", title: "open the download preview", label: <b>Data preview</b>, onRestore: () => toggleFold("preview") } as EdgePill] : []),
+  const bottomPills: EdgePill[] = [...(folded("years") ? [{ id: "years", icon: "ui-years", "data-tour": "years", title: "open the years", label: <><b>Time</b> {pillYears[0]}–{pillYears[1]}{!phytoOn && <Sparkline values={yearsSpark} />}</>, onRestore: () => restoreDock("years") } as EdgePill] : []),
+    ...(dock && folded("preview") ? [{ id: "preview", icon: "ui-data", title: "open the download preview", label: <b>Data preview</b>, onRestore: () => restoreDock("preview") } as EdgePill] : []),
     ...(folded("depthtime") && sel.realm === "env" && !phytoOn ? [dtPill] : []), ...minimized(["section", "cruise"])];
   const lensStrip = <div className="lens-strip" data-tour="lens-strip"><LensPicker lens={sel.lens} onLens={onLens} /></div>;
   const closeSheet = () => { const pnl = sheet.panel; if (pnl === "depthtime") setSelRaw((s) => (s.hide.includes("depthtime") ? s : { ...s, hide: [...s.hide, "depthtime"] })); if (pnl === "station") setSel({ station: null }); else if (pnl === "timing") setAdvanced(false); else if (pnl === "layers") setLayersOpen(false); else if (pnl === "section" || pnl === "cruise") setMinCards((m) => ({ ...m, [pnl]: true })); setSheet({ panel: "select", detent: "peek" }); };
@@ -3095,7 +3124,7 @@ export function App() {
       const extras = stationUp || (cardOpen.timing && !minCards.timing) || (cardOpen.layers && !minCards.layers);
       const r0 = Math.max(150, rightBand);
       return lean ? (extras ? { left, right } : { left: left + r0 - 110, right: r0 }) : { left, right }; };
-  const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence detOnly={detOnly} lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
+  const sentence = !phone && (phytoOn ? <PhytoTitle v={phyto} dataset={dsRow(PHYTO_DK)} style={sentenceBand()} onSources={openSources} /> : <Sentence minHex={minHex} detOnly={detOnly} lean={lean} sel={sel} setSel={setSel} onLens={onLens} cruiseMonthOf={cruiseMonthOf} organismItems={organismItems} organismGroups={organismGroups} variableItems={variableItems} variableGroups={variableGroups}
     found={both} foundKey={foundView} sectionCruiseItems={sectionCruiseItems} cruiseItems={cruiseItems} stageBoxes={stageBoxes} stageLabel={stageLabel} cruiseStage={viewStg ? { label: viewStg.label, title: `the release's data_stage for ${short(viewStg.dataset_key)} on this cruise: ${viewStg.stage}` } : null} lines={lines} layerNames={layerNames} regionName={regionName} areaText={area ? areaWord(area) : null} stages={stages} denRows={(d) => denInfo(d).rows} defaultDen={(s) => defaultDen(picker, s)}
     years={years} yearMax={yearMax} dataYears={dataYears} yearsSampled={yearsSampled} hasDepthAxis={depthAvail || noneLeft} hasClim={hasClim(catalog)} anomAvail={anomAvail} climBase={climBase} seasonOk={climSeason} climWindow={climWindow} datasetsInSlice={datasetsInSlice} onSources={openSources} sources={(showV2 && var2Ds.length ? var2Ds : viewDatasetKeys).map((dk) => { const d = dsRow(dk) as any, raw = (d?.link_data_source as string) || (d ? doiUrl(d) : ""); return { key: dk, name: d ? dsName(d) : short(dk), long: d ? dsLongName(d) : short(dk), url: raw || datasetPageUrl(dk), raw: !!raw }; })} dsOn={dsOn} toggleDataset={toggleDataset} dsColor={dsColor} short={short}
     subject={showV2 ? var2Label : subject} subjectSci={!showV2 && subjectSci} derived={derivedNote} countWord={countWord} unit={preSlice ? "root samples" : showV2 ? (var2Unit && var2Unit !== var2Label ? var2Unit : "") : (legendUnit ?? unitLabel)} domain={sectionBlank ? null : [`${legendClippedLow ? "≤ " : ""}${legendFmt(legendDomain[0])}`, `${legendClipped ? "≥ " : ""}${legendFmt(legendDomain[1])}`]} scaleNote={scaleNote} canRescale={canRescale} bar={rampCss(rampId)} count={showV2 ? hex2Rows.reduce((k: number, r: any) => k + Number(r.n), 0) : inView} countLabel={countLabel} status={status} ready={sliceCurrent && viewCount?.slice === sliceKey && !status.endsWith("…")} seaFloor={seaFloorOn}
