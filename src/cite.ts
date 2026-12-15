@@ -44,8 +44,10 @@ export const LICENSE_URL: Record<string, string> = {
 };
 const s = (v: any): string => (v == null ? "" : String(v).trim());
 export const licenseLabel = (d: Row) => { const l = s(d.license); return l ? LICENSE_LABEL[l] ?? l : ""; };
+/** a provider's data sharing agreement, when the dataset's `license_url` points at one (Farallon: the PDF) and not at the licence's own page */
+export const agreementUrl = (d: Row) => { const u = s(d.license_url); return /agreement/i.test(u) ? u : ""; };
 /** the licence's own page: the dataset's `license_url` (WS-A0) first, else the registry's for a known id */
-export const licenseUrl = (d: Row) => s(d.license_url) || LICENSE_URL[s(d.license)] || "";
+export const licenseUrl = (d: Row) => (agreementUrl(d) ? "" : s(d.license_url)) || LICENSE_URL[s(d.license)] || "";
 export const doiUrl = (d: Row) => { const x = s(d.doi); return !x ? "" : /^https?:/.test(x) ? x : `https://doi.org/${x.replace(/^doi:/i, "")}`; };
 /** a contact is a URL or an email; both reach the provider, so both become an href */
 export const contactHref = (d: Row) => { const c = s(d.contact); return !c ? "" : /^(https?:|mailto:)/.test(c) ? c : c.includes("@") ? `mailto:${c}` : `https://${c}`; };
@@ -83,9 +85,10 @@ export const citationOf = (d: Row) => s(d.citation_main);
 export const NO_CITATION = "no citation in this release — the dataset's provider question is open";
 
 /** one dataset's block in the download bundle's CITATION.md — the shape bundle.ts has always written
- *  (WS-A3 must not change it), lifted here so every other surface reuses it. */
+ *  (WS-A3 must not change it), lifted here so every other surface reuses it. One line was added since: the provider's
+ *  data sharing agreement, only for a dataset that has one, so the terms leave with the data */
 export function citationMd(d: Row): string {
-  return `## ${d.dataset_name ?? d.dataset_key} (\`${d.dataset_key}\`)\n\n${d.citation_main ? `${d.citation_main}\n\n` : ""}${d.citation_others ? `Also cite: ${d.citation_others}\n\n` : ""}${d.license ? `License: ${d.license}  \n` : ""}${d.pi_names ? `PIs: ${d.pi_names}  \n` : ""}${d.link_data_source ? `Source: ${d.link_data_source}  \n` : ""}${d.link_calcofi_org ? `CalCOFI: ${d.link_calcofi_org}\n` : ""}Page: ${datasetPageUrl(String(d.dataset_key))}\n`;
+  return `## ${d.dataset_name ?? d.dataset_key} (\`${d.dataset_key}\`)\n\n${d.citation_main ? `${d.citation_main}\n\n` : ""}${d.citation_others ? `Also cite: ${d.citation_others}\n\n` : ""}${d.license ? `License: ${d.license}  \n` : ""}${agreementUrl(d) ? `Data sharing agreement: ${agreementUrl(d)}  \n` : ""}${d.pi_names ? `PIs: ${d.pi_names}  \n` : ""}${d.link_data_source ? `Source: ${d.link_data_source}  \n` : ""}${d.link_calcofi_org ? `CalCOFI: ${d.link_calcofi_org}\n` : ""}Page: ${datasetPageUrl(String(d.dataset_key))}\n`;
 }
 
 /** one dataset as plain text for the clipboard: the citation first, then only the fields that exist */
@@ -96,6 +99,7 @@ export function citationText(d: Row): string {
   if (s(d.doi)) out.push(`  DOI: ${doiUrl(d)}`);
   const lic = licenseLabel(d);
   if (lic) out.push(`  Licence: ${lic}${licenseUrl(d) ? ` (${licenseUrl(d)})` : ""}`);
+  if (agreementUrl(d)) out.push(`  Data sharing agreement: ${agreementUrl(d)}`);
   if (s(d.pi_names)) out.push(`  PIs: ${s(d.pi_names)}`);
   if (s(d.acknowledgement)) out.push(`  Acknowledgement: ${s(d.acknowledgement)}`);
   if (s(d.contact)) out.push(`  Contact: ${s(d.contact)}`);

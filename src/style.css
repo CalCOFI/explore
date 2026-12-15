@@ -2562,3 +2562,14 @@ body .den.mo-sec .den-shf { margin: 6px 0 0 0; font-size: 12.5px; color: var(--m
 .hexres-b .hr-ends { position: relative; }
 .hx-why { position: absolute; top: 0; left: 0; width: 200px; padding: 8px 10px; border-radius: 10px; background: #0f1b2b; color: #fff; border: 1px solid #2c3d52; font-size: 12px; line-height: 1.35; pointer-events: none; visibility: hidden; z-index: 30; }
 .hexres-b:has(.hr-row button:disabled:hover) .hx-why { visibility: visible; }
+
+/* why a typed year snapped back: an icon and the text in the warning colour, no box */
+.hint.snap-note, .lean-steps .hint.snap-note { display: flex; align-items: center; gap: 6px; color: var(--warn); font-size: 13px; font-weight: 600; margin: 6px 0; }
+
+/* detection-only data (eDNA): what one detection is, and how it is found (src/App.tsx denBlock) */
+.det-note { font-size: 13px; line-height: 1.45; }
+.det-note summary { cursor: pointer; color: var(--accent); font-weight: 600; margin-top: 8px; }
+.det-note ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.det-note li { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.det-note li .cc-icon { flex: none; font-size: 18px; color: var(--accent); }
+.det-note p { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--muted); }

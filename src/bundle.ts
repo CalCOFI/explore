@@ -12,6 +12,7 @@ import { copyAs, isCast, lensOwnSql, pyBody, rBody, resolvedSql, whereSql, type 
 import { stageWords } from "./stages";
 import { RES_KM } from "./state";
 import { keptColumns, type ColumnPick } from "./previewcols";
+import { zerosLine } from "./wording";
 export { saveBlob, copyAs, resolvedSql, lensOwnSql };
 
 export interface BundleCtx extends ReproCtx {
@@ -164,7 +165,7 @@ export async function buildBundle(ctx: BundleCtx): Promise<{ blob: Blob; name: s
   zip.file("CITATION.md", `# Citations\n\nEvery row in \`data/observations\` carries \`dataset_key\`; cite each dataset it came from, and the CalCOFI integrated database release **${version}** (https://calcofi.io/db-schema/#erd?v=${version}).\n\n${cite}`);
   const filt = [
     `release: ${version} (release_date ${catalog.release_date ?? "—"}; every object read, with bytes / sha256 / content_hash, is in query/objects.json)`,
-    sel.realm === "bio" ? `taxon: ${sel.taxon} · life stage: ${stageWords(sel.stage)} · denominator: ${sel.den} (${ctx.unit}) · zeros: ${sel.zeros ? "a sample without the species counts as 0" : "zeros left out, only samples with the species (zeros=0)"}` : cast ? `variable: ${sel.var} (${ctx.unit}) — a per-cast variable: one value per cast, sample_measurement joined to the cast's sample_root row (query/01_slice.sql); it has no depth, so no depth band applies`
+    sel.realm === "bio" ? `taxon: ${sel.taxon} · life stage: ${stageWords(sel.stage)} · denominator: ${sel.den} (${ctx.unit}) · zeros: ${zerosLine(sel.zeros, ctx.params.zeros !== false)}` : cast ? `variable: ${sel.var} (${ctx.unit}) — a per-cast variable: one value per cast, sample_measurement joined to the cast's sample_root row (query/01_slice.sql); it has no depth, so no depth band applies`
       : `variable: ${sel.var} = ${members(sel.var).join(" + ")} (${ctx.unit})`,
     ...(ctx.presence ? ["life stages: egg and larva are not added together. The map shows where either was found; data/summary mean is the share of samples where either was found (0 to 1); data/observations keeps separate egg and larva rows"] : []),
     ...(ctx.stages && !ctx.presence ? ["life stages: the map and data/summary (and the observation rows' station / hex / region columns) add the ticked stages together per tow; data/observations keeps one row per life stage, under its recorded name"] : []),

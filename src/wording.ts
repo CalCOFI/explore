@@ -28,6 +28,23 @@ const WHAT_DS: Record<string, string> = {
   "cce-lter_picoplankton-bacteria": "A sample is one bottle of seawater from one depth, counted by flow cytometry.",
 };
 const n = (v: number) => v.toLocaleString();
+/** a pick drawn only from datasets that record a detection or nothing (the 2022 eDNA survey): there is no count of animals
+ *  to average, so the one summary is how many samples had a detection, and a sample without one is never drawn as a 0 */
+export const detectionsOnly = (datasets: readonly string[]): boolean => datasets.length > 0 && sampleKind(datasets) === "presence";
+/** the number of detections in a summary row: SAMPLES with a record (n_found), never the records (n = count(obs_id)) — one
+ *  water sample holds up to three records of a species (the detection and one read count per test), and one detection is
+ *  its DNA found in one water sample. A row without n_found comes from a query with zeros left out, where every sample
+ *  counted (n_samples) is one with a record (sql/years.sql, cruise.sql) */
+export const detectionCount = (r: { n?: unknown; n_samples?: unknown; n_found?: unknown } | null | undefined): number => Number(r?.n_found ?? r?.n_samples ?? r?.n ?? 0);
+/** a summary row as a detection-only view draws it: its `n`, the number every "observations" statistic reads, is the detections */
+export function detectionRow<T extends Record<string, any>>(r: T): T { return { ...r, n: detectionCount(r) }; }
+/** the count under a value: "found in 30 of 1,204 samples" where a sample without the species counts as 0 (`zeros`), else
+ *  "found in 28 samples", the samples that had it */
+export function foundText(noun: string, r: { n?: unknown; n_samples?: unknown; n_found?: unknown } | null | undefined, zeros: boolean): string {
+  const k = (v: number) => `${n(v)} ${noun}${v === 1 ? "" : "s"}`;
+  const all = Number(r?.n_samples ?? r?.n ?? 0);
+  return zeros ? `found in ${n(Number(r?.n_found ?? r?.n ?? 0))} of ${k(all)}` : `found in ${k(detectionCount(r))}`;
+}
 // found / none: how a sample that has the species and one that lacks it are described, by the kind of dataset
 const PHRASE: Record<SampleKind, { found: string; none: string }> = {
   catch: { found: "caught it", none: "did not" },
@@ -61,4 +78,11 @@ export function sampleWords(kind: SampleKind, noun: string, datasets: readonly s
 Off: the map, the preview and the download keep only the ${noun}s that ${found}.`,
     empty: (c) => (kind === "catch" ? `${n(c)} ${pl(c)}, and every one came up empty for it.` : `${n(c)} ${pl(c)}, none that ${found}.`),
   };
+}
+
+/** the README's line about zeros, from the setting IN FORCE (the query's `zeros`), not only the link's: a view of
+ *  detections only (eDNA) leaves the zeros out whatever the link says, and its files hold no zero rows */
+export function zerosLine(chosen: boolean, inForce: boolean): string {
+  if (inForce) return "a sample without the species counts as 0";
+  return chosen ? "none: this data records detections only, so every row is from a sample with a detection" : "zeros left out, only samples with the species (zeros=0)";
 }

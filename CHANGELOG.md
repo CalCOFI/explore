@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Explorer: the Farallon data sharing agreement has its own link** (Betty, 2026-12-10). Sources shows "Data sharing
+  agreement", and the copied citation and the zip's `CITATION.md` list it; the licence link goes to the Creative Commons
+  page. The dataset page link now reads "About this dataset". `src/cite.ts`, `src/sources.tsx`, `tests/cite.test.ts`.
+
+- **Explorer: eDNA is shown as detections** (Betty, 2026-12-10). With only the 2022 eDNA survey picked, the one summary is
+  the number of detections, and "Counts shown as" reads "Positive detections only", with a "How does this work?" note,
+  open by default. One detection is one water sample with the species' DNA, so the map, the legend, the Time panel and
+  the title count samples with a record, the same number as the download line. A sample holds up to three records (the
+  detection and a read count per test): the short-beaked common dolphin read 56 on the map over 28 on the download
+  line. A sample without a detection is not drawn as a 0 and is not in the CSV or the zip, whatever "Include zeros" is
+  set to for other data. The statistic is not written to the link (`stat=n`), so the next pick keeps the one chosen
+  before. `src/wording.ts` (`detectionsOnly`, `detectionRow`), `src/App.tsx`, `src/sentence.tsx`,
+  `sql/cruise_samples.sql`, `tests/edna.detections.test.ts`.
+
+- **Explorer: year boxes take only years the data has** (Betty, 2026-12-10). With zeros counted these are the years the
+  selection was sampled, found or not; with zeros left out, the years with a record. A typed year outside them snaps
+  back, and a line says which years the selection was sampled in, or has data from. The boxes read a window from
+  another pick cut to those years; editing one box keeps the other end as it was stored, and a window over every year
+  of the data is stored as "all years", from the boxes, the slider and the title's year menu alike. `src/ranges.ts`
+  (`yearsOfData`, `yearsEdited`, `coversData`), `src/ui.tsx`, `tests/ranges.test.ts`.
+
 - About: the credits link to calcofi.io's "How we use AI" page (CalCOFI.github.io#56).
 
 - **Explorer and Query Builder: a hexagon's size is its width, flat side to flat side** (about 120, 45, 17, 6.5 and
