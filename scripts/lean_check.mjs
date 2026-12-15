@@ -412,7 +412,7 @@ C("view_header_sync", async () => {
 C("hex_sizes", async () => {
   await ready("var=temperature&lens=hex"); await closeWhat();
   for (const r of [7, 3]) {
-    await page.evaluate((r) => [...document.querySelectorAll(".hr-row button")].find((b) => b.title.includes({ 7: "1.2", 3: "60" }[r]))?.click(), r);
+    await page.evaluate((r) => [...document.querySelectorAll(".hr-row button")].find((b) => b.title.includes({ 7: "2.4 km", 3: "120 km" }[r]))?.click(), r);
     await sleep(400); await idle();
     const v = await view();
     check(v.sel.res === r && v.hex.length > 0, `hexagon size ${r}: ${v.hex.length} hexagons`);

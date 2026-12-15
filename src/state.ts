@@ -1,5 +1,5 @@
 // selection model = the URL (plan § Architecture). every lens is a pure function of the slice + this.
-import { isMultiStage, stageMatches } from "./stages";
+import { isEggLarva, isMultiStage, stageMatches, NO_STAGE } from "./stages";
 import { parseCruises, parseGroups, parsePhytoParam, parseRegions } from "./phyto";
 import type { IconName } from "./icons";
 import type { ClimBase } from "./anomaly";
@@ -236,13 +236,28 @@ export const SURFACE_WORD: Record<Surface, string> = {
   value: "", se: "the error of the estimate", n: "how many observations each station holds", y0: "the first year each station was sampled", y1: "the last year each station was sampled",
   p05: "the 5th percentile at each station", p95: "the 95th percentile at each station", spread: "the spread between the 5th and 95th percentiles",
 };
-// hexagon WIDTH ACROSS (corner to corner), km: twice the H3 average edge length. The one list: the Explorer, its
-// downloads and the Query Builder all read it. https://h3geo.org/docs/core-library/restable/
+// hexagon WIDTH ACROSS (flat side to flat side), km: √3 × the H3 average edge length, to two figures (tests/hexsize.test.ts
+// holds it to h3-js). The one list: the Explorer, its downloads and the Query Builder all read it.
+// https://h3geo.org/docs/core-library/restable/
 export const RES_KM: Record<number, string> = { 3: "~120 km", 4: "~45 km", 5: "~17 km", 6: "~6.5 km", 7: "~2.4 km" };
 // datasets where one sample covers more than 2.4 km of ocean, so the finest hexagon would suggest detail the data does not
 // have: seabird and mammal transects (3 km bins)
 export const LONG_SAMPLE_DS: ReadonlySet<string> = new Set(["farallon_bird-mammal"]);
 export const finestRes = (datasets: readonly string[]) => (datasets.some((d) => LONG_SAMPLE_DS.has(d)) ? 6 : 7);
+/** the datasets a species pick draws: those holding it at the chosen life stage (App.tsx dsChoices: every row when no
+ *  stage is ticked), cut to the ones switched on (`datasets` null = all of them) */
+export function plottedDatasets(rows: readonly { dataset_key: string; life_stage: string | null }[], stage: string | null, datasets: readonly string[] | null): string[] {
+  const ticked = isMultiStage(rows) || isEggLarva(rows);   // stages are ticked boxes (krill; fish eggs and larvae), else one stage
+  const on = (st: string | null) => (ticked ? stage === NO_STAGE || stageMatches(st, stage) : st === (stage ?? null));
+  return [...new Set(rows.filter((r) => on(r.life_stage ?? null)).map((r) => r.dataset_key))].filter((dk) => !datasets || datasets.includes(dk));
+}
+/** the finest hexagon on offer for what is plotted. Only once that is settled — the datasets combined (`pool`) or the one
+ *  shown — so a pick still choosing its dataset never loses the finest size for a moment */
+export const finestFor = (plotted: readonly string[], pool: boolean) => finestRes(pool || plotted.length === 1 ? plotted : []);
+/** the hexagon size IN FORCE: the chosen one (`sel.res`, which the link carries), held to the finest on offer. Never
+ *  written back to `sel`: the link keeps the choice, so Back is not a step the app re-makes and the size returns with the
+ *  next pick (the Query Builder's hexUsed is the same rule) */
+export const effectiveRes = (res: number, finest: number) => Math.min(res, finest);
 export const NO_FINE_HEX = "Not available for this data. It is counted over stretches longer than this hexagon.";
 export const LENS_ICON: Record<Lens, IconName> = { station: "lens-stations", hex: "lens-hexagons", contour: "lens-contours", cruise: "lens-cruises", region: "lens-regions", section: "lens-sections" };
 export const RELEASE = "v2026.08.25";

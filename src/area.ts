@@ -84,6 +84,15 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 /** one line / station = the single form, two or more = `lines`, none = no area (a link never has two spellings) */
 export const linesArea = (items: LineItem[]): Area | null => items.length === 0 ? null : items.length === 1 ? { kind: "line", ...items[0] } : { kind: "lines", items };
 export const lineItemsOf = (a: Area | null): LineItem[] => a?.kind === "line" ? [{ line: a.line, station: a.station }] : a?.kind === "lines" ? a.items : [];
+/** the Area in force at the hexagon size the map draws (`res`, state.ts effectiveRes): a one-hexagon area picked at a
+ *  FINER size is left out — its cell is no hexagon of this map, so it would filter to a patch nobody can see and be
+ *  labelled with the wrong size. The link keeps `area=hx:…`, so it is back when that size is drawn again. Every other
+ *  area, and a hexagon at this size or a broader one, is in force as it is */
+export function areaAtRes(a: Area | null, res: number): Area | null {
+  if (a?.kind !== "hex") return a;
+  let r = res; try { r = getResolution(a.cell); } catch { return a; }   // not a cell: areaSql() answers FALSE, as before
+  return r > res ? null : a;
+}
 const itemUrl = (i: LineItem) => `${i.line}${i.station != null ? `/${i.station}` : ""}`;
 export function areaToUrl(a: Area | null): string | null {
   if (!a) return null;

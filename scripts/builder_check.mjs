@@ -363,7 +363,7 @@ const cases = {
     await open(link([SARDINE, TEMP]));
     await lens("Hexagons"); await type("First year", 2010); await type("Last year", 2019);
     let last = 0;
-    for (const size of ["120 km", "45 km", "17 km", "6 km", "2.5 km"]) {
+    for (const size of ["120 km", "45 km", "17 km", "6.5 km", "2.4 km"]) {
       await choose("Hexagon size", new RegExp(size.replace(".", "\\.")));
       const p = await preview();
       check(!p.err && p.rows > last, `${size}: ${p.rows.toLocaleString()} rows in ${p.ms} ms (more than the size above)${p.err ? ` — ${p.err}` : ""}`);
