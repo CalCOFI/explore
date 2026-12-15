@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { engine, type Row } from "../engine";
 import { csv, saveBlob } from "../export";
 import { areaSql, type Area } from "../area";
+import { RES_KM, finestRes } from "../state";
 import { Icon, type IconName } from "../icons";
 import { CATEGORY_ICON } from "../categories";
 import { BRAND_HEADER, ICON_MENU, ICON_MENU_CLOSE, LOGO } from "../brand";
@@ -25,7 +26,7 @@ const LENS: { id: Lens; label: string; icon: IconName; desc: string }[] = [
   { id: "hex", label: "Hexagons", icon: "lens-hexagons", desc: "Every sample, on or off CalCOFI’s line and station grid, grouped into hexagons. Pick the size." },
   { id: "region", label: "Regions", icon: "lens-regions", desc: "Every sample, on or off CalCOFI’s line and station grid, within a named area, like a sanctuary, wind energy area or maritime zones." },
 ];
-const HEX_SIZES: { res: number; label: string }[] = [{ res: 3, label: "~120 km" }, { res: 4, label: "~45 km" }, { res: 5, label: "~17 km" }, { res: 6, label: "~6 km" }, { res: 7, label: "~2.5 km" }];
+const HEX_SIZES: { res: number; label: string }[] = [3, 4, 5, 6, 7].map((res) => ({ res, label: RES_KM[res] }));
 const PLACE_OPTS: Record<Lens, { id: Place; label: string }[]> = {
   station: [{ id: "station", label: "Per station" }, { id: "line", label: "Per CalCOFI line" }, { id: "all", label: "All stations together" }],
   hex: [{ id: "hex", label: "Per hexagon" }, { id: "all", label: "All hexagons together" }],
@@ -136,6 +137,8 @@ export function Builder() {
   const picks: ListItem[] = [...picked].map((k) => items.get(k)!).filter(Boolean);
   const nBio = picks.filter((p) => p.realm === "bio").length, nEnv = picks.length - nBio;
 
+  // no 2.4 km hexagons once a pick's samples are longer than that (state.ts LONG_SAMPLE_DS)
+  const minHex = finestRes(picks.map((p) => p.dataset)), hexUsed = Math.min(hexRes, minHex);
   // the preset sets the grouping; Custom hands it over
   const effPlace: Place = preset === "custom" ? place : PLACE_OPTS[lens][0].id;
   const effTime: TimeBy = preset === "custom" ? time : preset;
@@ -151,7 +154,7 @@ export function Builder() {
   const spec: Spec = {
     picks: picks.map((p): Item => p.realm === "bio" ? { realm: "bio", taxon: p.key, label: p.label, dataset: p.dataset, tag: dsName(p.dataset) }
       : { realm: "env", key: p.key, label: p.label, members: p.members, units: p.units, dataset: p.dataset, tag: dsName(p.dataset) }),
-    lens, place: effPlace, hexRes, layer: lens === "region" ? layer : null, regionNames: lens === "region" ? regionNames : null,
+    lens, place: effPlace, hexRes: hexUsed, layer: lens === "region" ? layer : null, regionNames: lens === "region" ? regionNames : null,
     area: [areaPred, regionPred].filter((x) => x !== "TRUE").join(" AND ") || "TRUE",
     years, seasons: season ? [season] : null, depth: pairing ? mDepth : depth, time: effTime, depthBy: effDepth, stat: effStat,
     stages: nBio ? stages : null, stagesStrict: stagesSet, den, zeros, qualOnly, datasets: null,
@@ -209,7 +212,7 @@ export function Builder() {
     const r = await build(); if (!r || !b) return;
     const stationsWord = { std: "the standard grid (lines 76.7–93.3)", "std,ext": "the standard and extended lines", all: "every station, current and historical" }[stations];
     const kept = [
-      lens === "station" ? `Stations: samples on CalCOFI's line and station grid, ${stationsWord}` : lens === "hex" ? `Hexagons ${HEX_SIZES.find((h) => h.res === hexRes)?.label ?? ""} across: every sample, on or off the station grid`
+      lens === "station" ? `Stations: samples on CalCOFI's line and station grid, ${stationsWord}` : lens === "hex" ? `Hexagons ${HEX_SIZES.find((h) => h.res === hexUsed)?.label ?? ""} across: every sample, on or off the station grid`
         : `Regions of ${layer}${regionNames?.length ? `: ${regionNames.join(", ")}` : " (all of them)"}: every sample inside`,
       ...(lens !== "region" && regionLayer ? [`Only samples inside any region of: ${regionLayer}`] : []),
       `Years ${years[0]}–${years[1]}, ${season ? ["", "winter (Dec–Feb)", "spring (Mar–May)", "summer (Jun–Aug)", "fall (Sep–Nov)"][season] + " only" : "all seasons"}`,
@@ -386,7 +389,7 @@ export function Builder() {
               {lens === "station" && <div className="row"><span>Stations</span><div className="ctl">
                 <select aria-label="Stations" value={stations} onChange={(e) => setStations(e.target.value as any)}><option value="std">Standard grid (lines 76.7–93.3)</option><option value="std,ext">Standard + extended lines</option><option value="all">Every station, current and historical</option></select></div></div>}
               {lens === "hex" && <div className="row"><span>Size</span><div className="ctl">
-                <select aria-label="Hexagon size" value={hexRes} onChange={(e) => setHexRes(Number(e.target.value))}>{HEX_SIZES.map((h) => <option key={h.res} value={h.res}>{h.label} across</option>)}</select><span className="sub">Bigger = fewer rows</span></div></div>}
+                <select aria-label="Hexagon size" value={hexUsed} onChange={(e) => setHexRes(Number(e.target.value))}>{HEX_SIZES.filter((h) => h.res <= minHex).map((h) => <option key={h.res} value={h.res}>{h.label} across</option>)}</select><span className="sub">Bigger = fewer rows</span></div></div>}
               {lens !== "region" && <div className="row"><span>Region</span><div className="ctl">
                 <select aria-label="Region" value={regionLayer} onFocus={() => { if (!regionList && b) regions(b.catalog).then(setRegionList).catch(console.error); }} onChange={(e) => setRegionLayer(e.target.value)}><option value="">Anywhere</option>
                   {regionLayer && !regionList && <option value={regionLayer}>{regionLayer}</option>}

@@ -4,6 +4,25 @@
 
 - About: the credits link to calcofi.io's "How we use AI" page (CalCOFI.github.io#56).
 
+- **Explorer and Query Builder: a hexagon's size is its width, flat side to flat side** (about 120, 45, 17, 6.5 and
+  2.4 km). The Explorer showed 60, 23, 8.5, 3.2 and 1.2 km, the distance from a hexagon's centre to its side, while the
+  Query Builder showed widths (120, 45, 17, 6 and 2.5 km), so one hexagon had two numbers. Both now read one list
+  (√3 × the H3 average edge length), and the (i) beside *Choose hexagon size* says what the number is and links to H3's
+  table of sizes. **The download column `hex_size_km` is now `hex_width_km`**, and its values are the width: about
+  twice the old number for the same hexagon (17 where it said 8.5). `src/state.ts` (`RES_KM`), `src/bundle.ts`,
+  `tests/hexsize.test.ts`.
+
+- **Explorer and Query Builder: the finest hexagon is withheld where one sample is longer than it.** The seabird and
+  mammal transects (Farallon Institute, about 3 km each) are not offered the 2.4 km size: its button is greyed out, with
+  the reason on hover, and it is left out of the title's size menu and the Query Builder's list. The map draws 6.5 km
+  in its place. The chosen size stays in the link (`res=7`), so the next pick gets it back and Back is one step; a
+  one-hexagon area picked at a finer size than the one drawn is left out until that size is drawn again.
+  `src/state.ts` (`finestFor`, `effectiveRes`), `src/area.ts` (`areaAtRes`), `tests/hexsize.test.ts`.
+
+- **Explorer: the bottom dock's tabs are put away together** (Betty, 2026-12-08). Minimising the dock closes every tab
+  in it (Time, Data preview, a Section or Cruise result, the Anomaly card), and either the Time or the Data preview
+  pill brings those two back with that one in front. `src/App.tsx`.
+
 - **Query Builder: one row per species or measurement in "Choose what to include"** (Betty, 2026-11-18, option D). A
   species held by two datasets, or a measurement one dataset gives in several versions (CTD oxygen: 2 sensors x 3
   correction stages x 2 units), was one line each under the same name, with nothing to tell them apart. Now one row per

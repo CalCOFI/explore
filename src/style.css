@@ -2543,3 +2543,22 @@ body .den.mo-sec .den-shf { margin: 6px 0 0 0; font-size: 12.5px; color: var(--m
 
 /* "also in N other" (By dataset) sits on the second line, its last letter under the count's last letter, like "N datasets" */
 .wp-l2 > .wp-nds { margin-left: auto; min-width: 0; padding-top: 0; align-self: baseline; }
+
+/* a hexagon size the plotted data is too coarse for */
+.hexres-b .hr-row button:disabled { opacity: .35; cursor: not-allowed; }
+
+/* the (i) beside "Choose hexagon size": the look of the download count's card, but a real element so its link can be clicked */
+.hexres-b .hr-head { justify-content: flex-start; align-items: center; gap: 6px; }
+.hexres-b .hr-head { position: relative; }
+.hx-info { display: inline-flex; }
+.hx-info > button { all: unset; display: inline-flex; padding: 4px; margin: -4px; color: var(--muted); cursor: help; }
+.hx-info > button:hover, .hx-info > button:focus-visible { color: var(--fg); }
+.hx-info > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 50%; }
+.hx-card { position: absolute; top: 100%; left: 0; width: 230px; padding: 8px 10px; border-radius: 10px; background: #0f1b2b; color: #fff; border: 1px solid #2c3d52; font-size: 12px; font-weight: 400; line-height: 1.35; text-align: left; visibility: hidden; transition: visibility 0s .35s; z-index: 30; }
+.hx-card a { display: block; margin-top: 6px; color: #9cc8ff; text-decoration: underline; }
+.hx-info:hover .hx-card, .hx-info:focus-within .hx-card { visibility: visible; transition-delay: 0s; }
+
+/* why the finest size is greyed out, shown at once on hover. It sits outside .hr-row, which clips its children */
+.hexres-b .hr-ends { position: relative; }
+.hx-why { position: absolute; top: 0; left: 0; width: 200px; padding: 8px 10px; border-radius: 10px; background: #0f1b2b; color: #fff; border: 1px solid #2c3d52; font-size: 12px; line-height: 1.35; pointer-events: none; visibility: hidden; z-index: 30; }
+.hexres-b:has(.hr-row button:disabled:hover) .hx-why { visibility: visible; }
