@@ -127,6 +127,18 @@ function parseCsv(s) {
 }
 const num = (x) => (x === "" || x == null ? null : Number(x));
 const near = (a, b) => a == null || b == null ? a == b : Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+/** a row's life_stage is in the selection: `sel.stage` is one stage, or (several life stages, src/stages.ts) "all", "none"
+ *  or the ticked stages joined by commas, where a numbered stage ("furcilia F3") counts as its group. The CSV keeps the
+ *  original stage names. Mirrors src/stages.ts stageMatches() (a script cannot import the TS) */
+const stageOk = (row, selected) => {
+  if (selected === "all") return true;
+  if (!row || selected === "none") return false;
+  const on = selected.split(",");
+  return on.includes(row) || on.includes(row.replace(/ [CF][0-9]+$/, ""));
+};
+/** several stages picked at once: the map and the panel count one row per sample (tow), the ticked stages added together
+ *  (sql/stage_combine.sql) or marked where either was found (sql/stage_presence.sql); the downloads keep one row per stage */
+const multiStage = (sel) => sel.realm === "bio" && !!sel.stage && (sel.stage === "all" || sel.stage.includes(","));
 /** every row obeys every filter in force; returns the first few violations */
 function filterViolations(rows, sel, extra = {}) {
   const bad = [];
@@ -136,7 +148,7 @@ function filterViolations(rows, sel, extra = {}) {
     const y = num(r.year); if (y != null && (y < yr0 || y > yr1)) why.push(`year ${y}`);
     if (sel.q && r.quarter !== "" && !sel.q.includes(Number(r.quarter))) why.push(`quarter ${r.quarter}`);
     const d = num(r.depth_bin); if (d != null && (d < sel.depth[0] || d > sel.depth[1])) why.push(`depth_bin ${d}`);
-    if (sel.realm === "bio" && sel.stage && r.life_stage !== sel.stage) why.push(`life_stage ${r.life_stage}`);
+    if (sel.realm === "bio" && sel.stage && !stageOk(r.life_stage, sel.stage)) why.push(`life_stage ${r.life_stage}`);
     if (sel.realm === "bio" && r.taxon_key && r.taxon_key !== sel.taxon) why.push(`taxon ${r.taxon_key}`);
     if (sel.datasets && !sel.datasets.includes(r.dataset_key)) why.push(`dataset ${r.dataset_key}`);
     if (sel.cruises && !sel.cruises.includes(r.cruise_key)) why.push(`cruise ${r.cruise_key}`);
@@ -198,9 +210,12 @@ async function checkCsv(label, extra = {}) {
   const nm = numberMismatches(rows, v);
   if (nm.groups) check(!nm.bad.length, `${label}: the CSV's ${nm.groups} ${v.lens} groups match the map${nm.bad.length ? ` — ${nm.bad.join(" | ")}` : ""}`);
   const recs = rows.filter((r) => r.obs_id !== "").length;
-  // the CSV holds one row per region a sample falls in: count the records once
-  const uniq = extra.region ? new Set(rows.filter((r) => r.obs_id !== "").map((r) => r.obs_id)).size : recs;
-  if (v.lens !== "cruise" && v.lens !== "section" && v.vc && !v.sel.var2) check(uniq === v.vc.n, `${label}: ${uniq} records in the CSV = ${v.vc.n} in the panel's count`);
+  // the CSV holds one row per region a sample falls in: count the records once. Several life stages: the panel counts
+  // one record per sample (tow) with a record of a ticked stage, the CSV one row per stage, so count its samples
+  const multi = multiStage(v.sel) && rows[0] && "sample_id" in rows[0];
+  const uniq = multi ? new Set(rows.filter((r) => r.obs_id !== "").map((r) => r.sample_id)).size
+    : extra.region ? new Set(rows.filter((r) => r.obs_id !== "").map((r) => r.obs_id)).size : recs;
+  if (v.lens !== "cruise" && v.lens !== "section" && v.vc && !v.sel.var2) check(uniq === v.vc.n, `${label}: ${uniq} ${multi ? `samples with a record (${recs} stage rows)` : "records"} in the CSV = ${v.vc.n} in the panel's count`);
   // a species: the panel's "N samples · K with a catch" against the CSV's samples, zero-filled tows included. A sample is
   // one net (sample_id, 2026-11-16: the unit the mean divides by), never the station visit (root_id, which holds 2–3 nets)
   if (v.sel.realm === "bio" && rows[0]) check("sample_id" in rows[0], `${label}: the CSV carries sample_id (the net a row belongs to)`);

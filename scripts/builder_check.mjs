@@ -140,10 +140,15 @@ const cases = {
     const sqlc = await page.evaluate(() => { const a = document.querySelector("a[data-sql-console]"); if (!a) return null; const r = a.getBoundingClientRect(); return { href: a.href, said: a.closest("p, nav")?.textContent ?? "", shown: r.width > 0 && r.height > 0 }; });
     check(!!sqlc && sqlc.shown && sqlc.href === "https://calcofi.io/db-query/" && /SQL/.test(sqlc.said), `a plain link to the SQL console: “${(/Prefer[^.]*/.exec(sqlc?.said ?? "") ?? [sqlc?.said])[0]}” → ${sqlc?.href}`);
     // REGRESSION (2026-11-17): the first Show preview, clicked before the datasets' names had arrived, built a table that was
-    // stale the moment they did, so nothing appeared until a second click
+    // stale the moment they did, so nothing appeared until a second click.
+    // Rows defaults to "Every sample, as measured" (one row per net, with its nearest cast) since 2026-11-18: this case is
+    // about yearly averages per station, where a station-year with no net is a blank beside a sorted net's 0
+    await choose("Rows", /Yearly averages/);
     const p = await preview(120000);
     check(p.rows > 1000 && !p.err, `yearly averages per station: ${p.rows.toLocaleString()} rows in ${p.ms} ms${p.err ? ` — ${p.err}` : ""}`);
-    check(p.head.join() === ["year", "line", "station", "pacific_sardine_pilchard_larva_per_10m2_ichthyoplankton", "sea_temperature_bottle"].join() || p.head.length === 5, `columns: ${p.head.join(", ")}`);
+    // the station's mean position follows the place (2026-11-18); a column's suffix is its dataset's short name
+    check(p.head.slice(0, 5).join() === ["year", "line", "station", "latitude", "longitude"].join() && p.head.length === 7
+      && /^pacific_sardine.*larva.*ichthyoplankton$/.test(p.head[5]) && /^sea_temperature_.*bottle$/.test(p.head[6]), `columns: ${p.head.join(", ")}`);
     const c = await download();
     check(!!c && c.n === p.rows, `Download CSV: ${c?.file} holds ${c?.n} rows, the preview's ${p.rows}`);
     if (c) {
@@ -379,8 +384,20 @@ const cases = {
     await open(link([TEMP]));
     await shape(); await preview();                                   // water only, built first
     await type("Search species", "pacific sardine");
-    await until(() => [...document.querySelectorAll(".tb label.it")].some((l) => /Pacific Sardine/i.test(l.textContent) && /Ichthyo/i.test(l.textContent)));
-    await page.evaluate(() => [...document.querySelectorAll(".tb label.it")].find((l) => /Pacific Sardine/i.test(l.textContent) && /Ichthyo/i.test(l.textContent)).querySelector("input").click());
+    // one row per species (2026-11-18, option D): the row names "N datasets", not the dataset, and ticking it takes the
+    // species from each; *choose* then keeps the ichthyoplankton pick alone, the same pick as SARDINE in the link below
+    // the row, found inside the page by its own name (label.it); `act` = what to do with it
+    const onRow = (act) => page.evaluate((act) => {
+      const row = [...document.querySelectorAll(".tb .row1")].find((r) => /Pacific Sardine|Sardinops sagax/i.test(r.querySelector("label.it")?.textContent ?? ""));
+      if (!row) return false;
+      if (act === "tick") row.querySelector("label.it input").click();
+      if (act === "choose") row.querySelector(".from .lnkbtn")?.click();
+      if (act === "ichthyo") [...row.querySelectorAll(".choose label")].filter((l) => !/Ichthyo/i.test(l.textContent) && l.querySelector("input").checked).forEach((l) => l.querySelector("input").click());
+      return true;
+    }, act);
+    const t0 = Date.now(); while (!(await onRow("find")) && Date.now() - t0 < 60000) await sleep(150);
+    check(await onRow("find"), "the species search lists the Pacific Sardine row");
+    for (const act of ["tick", "choose", "ichthyo"]) { await onRow(act); await sleep(250); }
     check((await selected()) === 2, "a species added after a water-only table was built");
     await preview(); const a = value(await download());
     await open(link([SARDINE, TEMP]));
@@ -390,7 +407,8 @@ const cases = {
   },
   async too_many() {
     await open(link([]));
-    await page.click('.tb input[aria-label="Select all species"]');
+    // "Select all species shown" since one row per species (3674fb5): every row listed, from every dataset listed
+    await page.click('.tb input[aria-label="Select all species shown"]');
     const warn = await text(".tb-bar .warn");
     check(/one table takes up to/.test(warn ?? "") && await page.evaluate(() => document.querySelector(".tb-bar .dl").disabled), `Select all species: the page says the limit and Download is off — ${warn}`);
     noErrors();
