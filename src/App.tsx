@@ -56,7 +56,7 @@ import { captureView, canvasBlob, luminanceStats, blobStats } from "./capture";
 import { track as trackEvent } from "./track";
 import { BRAND, BRAND_HEADER, ICON_MENU, ICON_MENU_CLOSE, LOGO, DEFAULT_THEME, fontEmbedCss } from "./brand";
 import { categoryRank, categoryIcon, envCategory, DATASET_CATEGORY_FALLBACK, METHOD_CATEGORIES } from "./categories";
-import { asScientificOnly, titleCaseCommonName, humanizeCode, fixDisplayName, canonicalBase, repScore, shortName, knownName } from "./names";
+import { asScientificOnly, withLocalLabels, titleCaseCommonName, humanizeCode,fixDisplayName, canonicalBase, repScore, shortName, knownName } from "./names";
 import { dtEmpty, type DtRow } from "./depthtime";
 import { CLIM_MIN_CRUISES, SEASON_CODE, SEASON_NAME, SEASON_WORD, anomTokens, baselineWord, climBaseSql, cruiseMonth, hasSeasonCols, noBaseline, noBaselineWhy, sectionRange, type ClimBase } from "./anomaly";
 import { PREVIEW, PREVIEW_HOME, SITE_URL } from "./preview";
@@ -129,7 +129,7 @@ const native = new URLSearchParams(location.search).get("native") === "1"; // D1
 const phoneQuery = matchMedia("(max-width: 899px)");
 
 // registered buffer names: the SQL templates read these (`{{src}}` etc.), never a URL
-const REG = { obs_bio: "obs_bio.parquet", sample_root: "sample_root.parquet", sample_spatial: "sample_spatial.parquet", taxon: "taxon.parquet", measurement_type: "measurement_type.parquet", dataset: "dataset.parquet", cruise: "cruise.parquet", provider: "provider.parquet", sample_measurement: "sample_measurement.parquet", grid_crosswalk: "grid_crosswalk.parquet", sample_track: "sample_track.parquet" } as const;
+const REG = { obs_bio: "obs_bio.parquet", sample_root: "sample_root.parquet", sample_spatial: "sample_spatial.parquet", taxon: "taxon.parquet", dataset_taxon: "dataset_taxon.parquet",measurement_type: "measurement_type.parquet", dataset: "dataset.parquet", cruise: "cruise.parquet", provider: "provider.parquet", sample_measurement: "sample_measurement.parquet", grid_crosswalk: "grid_crosswalk.parquet", sample_track: "sample_track.parquet" } as const;
 const envReg = (v: string) => `obs_env_${v}.parquet`;
 // does the release hold a per-bin object (an obs_env partition) for any member type of this variable? The per-bin path
 // when it does; a variable with none is per-cast only if the registry says so (castgrain.ts variableGrain())
@@ -511,7 +511,18 @@ export function App() {
       // after setUnified(), so the members are the release's; a per-cast variable has no obs_env object to warm (the slice effect fetches its own)
       if (sel.realm === "env") { const parts = binParts(cat); for (const m of members(sel.var)) if (parts.has(m)) ensure(envReg(m)); }
       Promise.all([ensure(REG.obs_bio), ensure(REG.taxon)])
-        .then(() => engine.query("taxa", { src: q(REG.obs_bio), taxon_src: q(REG.taxon) })).then((r) => setTaxa(r.map(asScientificOnly)));
+        .then(() => engine.query("taxa", { src: q(REG.obs_bio), taxon_src: q(REG.taxon) }))
+        // a dataset-local key (zooscan "eggs", picoplankton "het_bacteria") has no name in `taxon` by design (a group label is
+        // never a common_name); its label is the source's own, dataset_taxon.ds_common_name, read here for those keys only
+        .then(async (r) => {
+          const rows = r.map(asScientificOnly);
+          if (!rows.some((t: Row) => !/^(worms|itis):/.test(t.taxon_key)) || !cat.tables.some((t) => t.name === "dataset_taxon")) return rows;
+          const lab = await ensure(REG.dataset_taxon).then(() => engine.exec(
+            `SELECT taxon_key, any_value(coalesce(ds_scientific_name, ds_common_name) ORDER BY ds_taxon_key) AS ds_label FROM ${q(REG.dataset_taxon)}
+             WHERE taxon_key NOT LIKE 'worms:%' AND taxon_key NOT LIKE 'itis:%' GROUP BY 1`, "dataset_taxon:local_labels"))
+            .catch((e) => { console.warn("dataset_taxon labels:", e.message); return [] as Row[]; });
+          return withLocalLabels(rows as (Row & { taxon_key: string })[], lab as { taxon_key: string; ds_label: string | null }[]);
+        }).then(setTaxa);
       loadRegistry().catch((e) => console.warn("measurement_type registry:", e.message));
       ensure(REG.dataset).then(async () => setDatasets(await engine.exec(`SELECT * FROM ${q(REG.dataset)}`, "dataset")));
       // the curating organizations (metadata/provider.csv) when the release ships them: `provider_short` is the
@@ -1464,9 +1475,12 @@ export function App() {
     const local = !/^(worms|itis):/.test(t.taxon_key); // a dataset-local class (zooscan eggs, phyto "other"): the code, and the dataset as its subtitle
     // a dataset-local class with no name in the source (a bare code such as "218"): "Class 218", listed after the named ones
     const code = local ? t.taxon_key.replace(/^[^:]+:/, "") : "";
-    const unnamed = !t.common_name && !t.scientific_name && /^[\d.\-]+$/.test(code);
-    return { unnamed, key: t.taxon_key, label: unnamed ? `Class ${code}` : titleCaseCommonName(t.common_name) ?? t.scientific_name ?? (local ? humanizeCode(code) : t.taxon_key), sub: t.common_name ? t.scientific_name : unnamed ? "no name in the source" : undefined, subItalic: !!t.common_name, n: t.n, year: t.y1, year0: t.y0,
-      datasets: ds, dsN: dsCounts(t.ds_n), groups: { category: dsCategory(ds[0]), dataset: ds[0] ?? "—", class: t.class ?? "—" }, sci: !!t.sci_only, search: t.hidden_name ? `${t.taxon_key} ${t.hidden_name}` : t.taxon_key,
+    // the source's own class label (dataset_taxon, withLocalLabels: zooscan 13 = "eggs"), unless it only says the code is undefined
+    const dsLabel: string | null = local && t.ds_label && !/^undefined\b/i.test(t.ds_label) ? t.ds_label : null;
+    const unnamed = !t.common_name && !t.scientific_name && !dsLabel && /^[\d.\-]+$/.test(code);
+    const srcLabel = !t.common_name && !t.scientific_name && dsLabel ? titleCaseCommonName(dsLabel) : null;
+    return { unnamed, key: t.taxon_key, label: unnamed ? `Class ${code}` : titleCaseCommonName(t.common_name) ?? t.scientific_name ?? srcLabel ?? (local ? humanizeCode(code) : t.taxon_key), sub: t.common_name ? t.scientific_name : unnamed ? "no name in the source" : srcLabel ? "a class in the source, not a taxon" : undefined, subItalic: !!t.common_name, n: t.n, year: t.y1, year0: t.y0,
+      datasets: ds, dsN: dsCounts(t.ds_n), groups: { category: dsCategory(ds[0]), dataset: ds[0] ?? "—", class: t.class ?? "—" }, sci: !!t.sci_only, search: [t.taxon_key, t.hidden_name, dsLabel].filter(Boolean).join(" "),
       alsoIn: ds.map((d) => ({ category: dsCategory(d), dataset: d })).filter((x) => METHOD_CATEGORIES.has(x.category)) };
   }), [taxa, cov, datasets]);
   const organismGroups = useMemo<GroupOpt[]>(() => [
@@ -1828,9 +1842,9 @@ export function App() {
   const statUnit = (sep: string, lower = true) => (detOnly ? statLabel : [unitLabel, lower ? String(statLabel).toLowerCase() : statLabel].filter(Boolean).join(sep));
   const taxonRow = taxa.find((t) => t.taxon_key === sel.taxon);
   const legendTitle = preSlice ? "root samples · all datasets (coverage.json, before the engine is warm)" : foundView
-    ? `Where found · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon} · ${stageLabel}${zerosNote}`
+    ? `Where found · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? (taxonRow as Row | undefined)?.ds_label ?? sel.taxon} · ${stageLabel}${zerosNote}`
     : sel.realm === "bio"
-    ? `${statLabel} · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon} · ${stageLabel}${detOnly ? "" : ` · ${unitLabel}`}${zerosNote}`
+    ? `${statLabel} · ${taxonRow?.common_name ?? taxonRow?.scientific_name ?? (taxonRow as Row | undefined)?.ds_label ?? sel.taxon} · ${stageLabel}${detOnly ? "" : ` · ${unitLabel}`}${zerosNote}`
     // a per-cast variable has no depth clause: its unit line already reads "m · per cast"
     : `${STAT_LABEL[stat]} · ${envVar ? `${envVar.label}${envVar.sub ? ` (${envVar.sub})` : ""}` : sel.var}${isCast ? "" : ` · ${sel.depth[0]}–${sel.depth[1]} m`}`;
   // the lines a section can be drawn along: two stations or more (gridkey.ts). The SCCOOS inshore stations sit each on a
@@ -2065,7 +2079,7 @@ export function App() {
 
   // ── the light layout (2026-09-06): the map is the page, every panel floats, the title sentence says what you see ─
   const organism = organismItems.find((i) => i.key === sel.taxon);
-  const subject = sel.realm === "bio" ? (organism?.label ?? taxonRow?.common_name ?? taxonRow?.scientific_name ?? sel.taxon) : (envVar?.label ?? mt.get(sel.var)?.description ?? sel.var); // the registry's words while the picker's list is still on its way
+  const subject = sel.realm === "bio" ? (organism?.label ?? taxonRow?.common_name ?? taxonRow?.scientific_name ?? (taxonRow as Row | undefined)?.ds_label ?? sel.taxon) : (envVar?.label ?? mt.get(sel.var)?.description ?? sel.var); // the registry's words while the picker's list is still on its way
   const subjectSci = sel.realm === "bio" && !!organism?.sci; // italic wherever the name stands (names.ts)
   const selectSummary = phytoOn ? [phyto.param.name, ...phytoWords(phyto)].join(" · ") : sel.realm === "bio" ? `${subject} · ${stageLabel} · ${unitLabel}${zerosNote}` : isCast ? `${subject} · per cast` : `${subject} · ${sel.depth[0]}–${sel.depth[1]} m`;
   const depthSummary = sliceKey && !depthRows.length ? "Depth · no depth axis" : `Depth ${sel.depth[0]}–${sel.depth[1]} m`;

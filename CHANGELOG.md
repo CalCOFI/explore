@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Explorer: ZooScan's eggs, multiples, nauplii and others have names, not "Class 13"** (explore#38). A dataset-local
+  taxon key has no name in the release's `taxon` table by design (a group label is never a common name), so the app now
+  reads the source's own class label from `dataset_taxon` (`ds_scientific_name`, else `ds_common_name`) for those keys
+  only, subtitled "a class in the source, not a taxon"; a label that only says the code is undefined (phytoplankton
+  Q05) still shows "Class 218". Checked in Chrome against v2026.12.09: the title reads "Eggs" for
+  `cce-lter_zooscan:13`. `src/names.ts` (`withLocalLabels`), `src/App.tsx`, `tests/names.locallabels.test.ts`.
+
 - **Explorer: the Farallon data sharing agreement has its own link** (Betty, 2026-12-10). Sources shows "Data sharing
   agreement", and the copied citation and the zip's `CITATION.md` list it; the licence link goes to the Creative Commons
   page. The dataset page link now reads "About this dataset". `src/cite.ts`, `src/sources.tsx`, `tests/cite.test.ts`.

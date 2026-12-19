@@ -116,6 +116,14 @@ export function humanizeCode(code: string): string {
   return (titleCaseCommonName(code.replace(/[_-]+/g, " ")) ?? code).split(" ").map((w) => ABBR[w.toLowerCase()] ?? w).join(" ");
 }
 
+/** the source's own label (dataset_taxon.ds_common_name / ds_scientific_name) on each dataset-local taxon row, as
+ *  `ds_label`. A local key (zooscan "cce-lter_zooscan:13" = eggs) carries no name in `taxon` by design, so without it the
+ *  app showed the bare code ("Class 13", explore#38). Authority keys and rows the label list does not name are unchanged. */
+export function withLocalLabels<T extends { taxon_key: string }>(rows: T[], labels: { taxon_key: string; ds_label: string | null }[]): (T & { ds_label?: string | null })[] {
+  const m = new Map(labels.filter((l) => l.ds_label && l.ds_label.trim()).map((l) => [l.taxon_key, l.ds_label!.trim()]));
+  return rows.map((t) => (!/^(worms|itis):/.test(t.taxon_key) && m.has(t.taxon_key) ? { ...t, ds_label: m.get(t.taxon_key) } : t));
+}
+
 /** Requested by Mark Ohman (CCE-LTER euphausiid / krill dataset; hardcoded here 2026-11-29): keep the scientific standard.
  *  His dataset's species go by SCIENTIFIC NAME ONLY, in ITALICS, with no common name, even where the release has one
  *  ("Pacific krill" for Euphausia pacifica). All of them are species-rank names. Display only: the data is not changed. */
