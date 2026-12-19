@@ -8,6 +8,13 @@
   only, subtitled "a class in the source, not a taxon"; a label that only says the code is undefined (phytoplankton
   Q05) still shows "Class 218". Checked in Chrome against v2026.12.09: the title reads "Eggs" for
   `cce-lter_zooscan:13`. `src/names.ts` (`withLocalLabels`), `src/App.tsx`, `tests/names.locallabels.test.ts`.
+- **Checks: the post-release smoke scripts follow the app again** (explore#67; every failure was a stale check, not the
+  app). `smoke_release.mjs` reads the lean layout (the default since PR #53): it closes the What picker, counts casts
+  on the title's count line, copies SQL from the download bar's More menu (Share › Copy code in `?ui=classic`), and
+  accepts the cruise join inside the `sample_root` subquery. `lean_check.mjs` checks several life stages as the app
+  draws them (one record per tow; the CSV keeps one row per stage). `builder_check.mjs` sets *Yearly averages* (the
+  default is now *Every sample*), expects the station's latitude and longitude, picks a species through its one row
+  and *choose*, and ticks *Select all species shown*.
 
 - **Explorer: the Farallon data sharing agreement has its own link** (Betty, 2026-12-10). Sources shows "Data sharing
   agreement", and the copied citation and the zip's `CITATION.md` list it; the licence link goes to the Creative Commons
