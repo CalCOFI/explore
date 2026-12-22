@@ -14,7 +14,8 @@ const LABELS: Record<BathyPart, string> = { relief: "shaded relief", depth: "dep
 // the one-colour strip: mid-tone Material shades in the registry's families — they read on dark and light alike
 const SWATCHES = ["#1565c0", "#42a5f5", "#00838f", "#2e7d32", "#7cb342", "#f57c00", "#8d6e63", "#7b1fa2", "#c2185b", "#546e7a"];
 
-export function LayersCard(p: { sel: Sel; setSel: (s: Partial<Sel>) => void; theme: "dark" | "light"; defs: SpatialLayerDef[]; view3d?: boolean; rampHint?: RampHint | null; effort?: { avail: boolean; n: number; km: number } }) {
+export function LayersCard(p: { sel: Sel; setSel: (s: Partial<Sel>) => void; theme: "dark" | "light"; defs: SpatialLayerDef[]; view3d?: boolean; rampHint?: RampHint | null; effort?: { avail: boolean; n: number; km: number };
+  whyNot?: Record<string, string> /* D63: why a listed slug draws nothing (gazetteerLookup) */ }) {
   const parts = p.sel.bathy ?? [...BATHY_PARTS];
   const on = parts.length > 0;
   const def = bathyDefaultOpacity(p.theme);
@@ -169,7 +170,7 @@ export function LayersCard(p: { sel: Sel; setSel: (s: Partial<Sel>) => void; the
                 <span className="sm" style={{ width: 22 }} />
               </div>
             </div>);
-          if (!d) return <div key={st.id} className="onmap-row hint">{st.id} (not in this release's registry)</div>;
+          if (!d) return <div key={st.id} className="onmap-row hint">{st.id} — not drawn: {p.whyNot?.[st.id] ?? "not in this release's registry"}</div>;
           const open = expanded === st.id;
           return (
             <div key={st.id} className={`onmap-row${open ? " open" : ""}`}>
@@ -214,7 +215,7 @@ export function LayersCard(p: { sel: Sel; setSel: (s: Partial<Sel>) => void; the
                   <div className="layers-row">
                     <span className="hint">by name</span>
                     {(["pal1", "pal2", "pal3"] as const).map((k) => (
-                      <button key={k} type="button" className={`palbtn${st.color === k ? " on" : ""}`} title={`${k}${d.names ? "" : " (no name list — coloured by id)"}`} onClick={() => upd(i, { color: st.color === k ? null : k })}>
+                      <button key={k} type="button" className={`palbtn${st.color === k ? " on" : ""}`} title={`${k}${d.names ? "" : " (no name list — coloured by id, else by name)"}`} onClick={() => upd(i, { color: st.color === k ? null : k })}>
                         <span className="pal-strip">{PALETTES[k][p.theme].slice(0, 4).map((c) => <i key={c} style={{ background: c }} />)}</span>
                       </button>))}
                     {st.color != null && isPalette(st.color) && d.names && <span className="hint">· {d.names.length} names</span>}
@@ -232,6 +233,7 @@ export function LayersCard(p: { sel: Sel; setSel: (s: Partial<Sel>) => void; the
                     <button type="button" className="linkish" onClick={() => upd(i, { color: null, fillOpacity: null, lineWidth: null })}>reset to the registry</button>
                     <span className="spacer" /><span className="hint">{d.n_features > 0 ? `${d.n_features.toLocaleString()} features` : ""}</span>
                   </div>
+                  {d.on_demand && <div className="layers-row"><span className="hint">from the Ocean Metrics gazetteer: on the map only (region statistics cover this release's own layers)</span></div>}
                 </div>)}
             </div>);
         })}

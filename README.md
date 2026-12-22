@@ -216,7 +216,11 @@ layers** ride the boundary registry with `role = reference`:
 `layers=gebco_gazetteer[:colour]`) and `esri_ocean_reference` (Esri's World Ocean Reference as a `raster` row,
 for comparison); the mask itself is never an *On the map* row, and a label row's opacity slider sits under the row. A link without `layers=`
 shows the registry's default-visible reference layers (the names, above the data, not in the legend);
-`layers=off` shows none; any explicit list is exactly that list.
+`layers=off` shows none; any explicit list is exactly that list. **Any layer of the Ocean Metrics gazetteer draws by its
+slug** (D63): `?layers=mr_eez`, the link the places site's "Use in CalCOFI explore" makes. A slug this release's layers
+lack is looked up in the gazetteer's `layers.json` and drawn from its PMTiles, in one neutral colour, on the map only
+(§ The layers registry); a slug that cannot be drawn (a derived gazetteer layer such as `fao_high_seas`, or a slug
+nobody knows) draws nothing and says so in a short note over the map and in its *On the map* row.
 - **Share** (the *Controls* panel's third tab): **Download data (zip)** hands over the bytes shown, the exact
   SQL against the release's content-addressed object URLs, per-dataset citations and `reproduce.R` /
   `reproduce.py` that run the same query; **Copy code** gives that SQL, or R or Python; **Cite this data**
@@ -603,6 +607,29 @@ honours (`src/spatial_registry.ts`): `source_url` (absolute PMTiles URL), `sourc
 `popup_fields` (JSON list). The CSV has these columns and `build_spatial_layers()` passes them through (calcofi4db
 >= 4.23.0, workflows#163). A release built before then lacks them, so `mergeRegistry()` overlays the fallback's
 gazetteer rows on its sidecar.
+
+**Any gazetteer layer on demand (D63, 2026-12-22).** The registry above holds the layers the release intersects with its
+samples, and a few more; the Ocean Metrics gazetteer has about fifty, and the places site links each vector layer to
+`calcofi.io/explore/?layers=<slug>`. Once the release's sidecar is merged, a `layers=` slug the registry lacks (after
+`SLUG_ALIAS`) makes the app read the gazetteer's manifest, `https://storage.oceanmetrics.io/gazetteer/index/layers.json`
+(`VITE_GAZETTEER_LAYERS_URL` overrides it), once per page and only then. A `kind: vector` row with a public https
+`pmtiles` becomes an external PMTiles row (`gazetteerDef()` in `src/gazetteer.ts`): `source_url` = `pmtiles`,
+`source_layer` = the row's (the slug), `geom` from `geom_type` (a Mixed layer draws as areas and outlines), `name` =
+`title`, the attribution (escaped), bbox, version and dated status passed through, and one neutral colour
+(`GAZ_COLOR`, blue grey 300, which reads on the sea floor and on CARTO's sea in both themes) at the fill and line of
+most boundary rows (0.15, 1 px), grouped under *Ocean Metrics gazetteer* in *Add a layer*. The row is drawn only: it
+has no `names` and `n_memberships` 0, so neither the Regions lens nor the region picker offers it, the classic Area
+filter's layer list shows it greyed ("map only: region statistics cover this release's own layers"), and its row in
+the Layers card says so. **CalCOFI's region statistics
+(`sample_spatial`, the Regions lens, the Area filter's counts) are computed by the release for its own layers only.**
+Hover names the feature (every gazetteer archive carries `name`, with `status` / `status_date` where it has them), and
+the *by name* palette colours each feature by a hash of its name, since these archives carry no `id`. A derived row
+(`fao_high_seas`: features of another layer, matched by id) or a raster row has no archive to draw and gives a note, as
+does a slug in neither registry: D26 holds (nothing drawn), but it is said. Two gazetteer slugs name layers this
+registry already draws from the same archive under older ids, and alias to them (`SLUG_ALIAS`):
+`noaa_sanctuaries` → `noaa_onms_sanctuaries` and `boem_wind_leases` → `boem_wind_planning`, so those links get the
+release's row with its region statistics and every existing link keeps its slug. If a release renames those rows to
+the gazetteer's slugs, the two entries flip or go.
 
 ### The feedback endpoint (once)
 
