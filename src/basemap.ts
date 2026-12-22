@@ -189,6 +189,7 @@ export interface SpatialLayerDef {
   status_label?: string | null;                    // "rescinded 2025-07-30": the app appends it to the plain name
   created?: string | null; updated?: string | null; source_date?: string | null; gazetteer_version?: string | null;
   region_status?: RegionStatus[] | null;           // per region with samples AND a status attribute; null when none
+  on_demand?: boolean | null;                      // D63: read from the gazetteer's layers.json for a link (src/gazetteer.ts): drawn only, no region statistics
 }
 export interface LayerStatus { value: string; date?: string | null; source?: string | null; note?: string | null }
 export interface RegionStatus { name: string; status: string | null; status_date?: string | null }
@@ -225,8 +226,18 @@ export const sameLayers = (a: LayerStyle[], b: LayerStyle[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i].id && (x.color ?? null) === (b[i].color ?? null) &&
     (x.fillOpacity ?? null) === (b[i].fillOpacity ?? null) && (x.lineWidth ?? null) === (b[i].lineWidth ?? null));
 
+// a small whole number from a feature's `name`, for the by-name palette of a layer whose sidecar lists no names: its
+// length plus the places in NAME_CHARS of its first, middle and last characters. The gazetteer's archives carry `name`
+// but no numeric `id` (and no feature ids), so `["get", "id"]` alone was null there and every feature failed to one colour
+const NAME_CHARS = " 0123456789abcdefghijklmnopqrstuvwxyz";
+const NM: any = ["to-string", ["coalesce", ["get", "name"], ""]];
+const charAt = (i: any): any => ["index-of", ["downcase", ["slice", NM, i, ["+", i, 1]]], NAME_CHARS];
+export const NAME_HASH: any = ["abs", ["+", ["length", NM], charAt(0), ["*", 3, charAt(["floor", ["/", ["length", NM], 2]])],
+  ["*", 7, charAt(["max", 0, ["-", ["length", NM], 1]])]]];
+
 /** the layer's colour: one colour (URL hex > registry), or the by-name palette assigned to the sidecar's sorted
- *  names — a layer with `names: null` (> 200 of them) hashes `id` instead, so it is still distinguishable */
+ *  names — a layer with `names: null` (> 200 of them, or a gazetteer row drawn on demand) hashes `id` instead, else
+ *  the name (NAME_HASH), so it is still distinguishable */
 export function boundaryColor(d: SpatialLayerDef, st: LayerStyle, theme: "dark" | "light"): any {
   if (isPalette(st.color)) {
     const pal = PALETTES[st.color][theme];
@@ -236,7 +247,7 @@ export function boundaryColor(d: SpatialLayerDef, st: LayerStyle, theme: "dark" 
       m.push(pal[pal.length - 1]);
       return m;
     }
-    const m: any[] = ["match", ["%", ["get", "id"], pal.length]];
+    const m: any[] = ["match", ["%", ["coalesce", ["get", "id"], NAME_HASH], pal.length]];
     pal.forEach((c, i) => m.push(i, c));
     m.push(pal[0]);
     return m;

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Explorer: any layer of the Ocean Metrics gazetteer draws by its slug** (D63). The places site offers "Use in CalCOFI
+  explore" (`?layers=<slug>`) for every vector layer of the gazetteer, but only 5 of its 51 slugs drew: the app's layers
+  are the release's `spatial_layers.json` and the bundled snapshot, and an unknown slug drew nothing, silently (D26). Now
+  a slug those lack makes the app read the gazetteer's `layers.json` (once per page, and only then) and draw the layer
+  from its own PMTiles, in one neutral colour (blue grey, read on the sea floor and on CARTO's sea in both themes),
+  listed under *Ocean Metrics gazetteer* in *Add a layer*. Such a layer is on the map only: hover names its features,
+  the *by name* palette colours them, and the Layers card and the Area filter say that CalCOFI's region statistics cover
+  the release's own layers. `noaa_sanctuaries` and `boem_wind_leases` (the gazetteer's slugs) now open the
+  National Marine Sanctuaries and Wind Energy Areas rows, which draw the same archives. A slug that still cannot be
+  drawn (a derived gazetteer layer such as `fao_high_seas`, or a slug nobody knows) draws nothing and says why, in a
+  short note over the map and in its *On the map* row. The *by name* palette also works on a layer without a name list
+  whose features carry no `id` (every gazetteer archive): it drew them all black before. Checked in Chrome on a
+  production build against v2026.12.19: `mr_eez`, `noaa_sanctuaries`, `protectedseas_mpa` and `boem_ocs_planning`
+  draw their archives, `fao_high_seas` gives the note. `src/gazetteer.ts`, `src/spatial_registry.ts` (`SLUG_ALIAS`,
+  `areaLayerReason`), `src/basemap.ts` (`NAME_HASH`), `src/App.tsx`, `src/layers.tsx`, `tests/gazetteer.test.ts`.
+
 - **Explorer: ZooScan's eggs, multiples, nauplii and others have names, not "Class 13"** (explore#38). A dataset-local
   taxon key has no name in the release's `taxon` table by design (a group label is never a common name), so the app now
   reads the source's own class label from `dataset_taxon` (`ds_scientific_name`, else `ds_common_name`) for those keys

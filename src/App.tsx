@@ -43,6 +43,7 @@ import { Curtain3D, Nav3D, cam3d } from "./curtain";
 import { bathyFromSel, bathyOn, boundaryLayerIds, effectiveLayers, isPalette, LAND_LAYER, PALETTES, type BoundaryState, type SpatialLayerDef, type SpatialLayers } from "./basemap";
 import spatialFallback from "./spatial_layers.fallback";
 import { areaLayerReason, boundaryTooltip, isAreaCandidate, layerLabel, mergeRegistry, shownName, regionLabel, regionStatusMap } from "./spatial_registry";
+import { gazetteerLookup, loadGazetteer, missingSlugs, notDrawnNote, withGazetteer } from "./gazetteer";
 import type { IconName } from "./icons";
 import { Welcome, About, seenWelcome, markWelcome, markCiteAck } from "./help";
 import { fromUrl as selFromUrl } from "./state";
@@ -204,7 +205,13 @@ export function App() {
   const [grid, setGrid] = useState<GridCell[]>([]);
   useEffect(() => { gridRef.current = grid; }, [grid]);
   const [spatial, setSpatial] = useState<any[]>([]);
-  const [spatialLayers, setSpatialLayers] = useState<SpatialLayers>(spatialFallback as unknown as SpatialLayers);
+  const [spatialBase, setSpatialLayers] = useState<SpatialLayers>(spatialFallback as unknown as SpatialLayers);
+  const [registryOf, setRegistryOf] = useState<string | null>(null); // the release whose sidecar is merged in (or found missing)
+  // D63: the gazetteer rows a link asked for that the registry lacks, read from the gazetteer's layers.json on demand
+  // (src/gazetteer.ts) and appended; the rest of the app reads the one composed registry
+  const [gazDefs, setGazDefs] = useState<SpatialLayerDef[]>([]);
+  const [notDrawn, setNotDrawn] = useState<{ slug: string; why: string }[]>([]);
+  const spatialLayers = useMemo(() => withGazetteer(spatialBase, gazDefs), [spatialBase, gazDefs]);
   // D36: `layers=` may carry a `data` entry — the data layer's place in the draw order (top-first); absent = on top.
   // deck draws under the boundary immediately above it: that entry's first MapLibre layer (fill before line).
   // With the land mask on (D47/D53) the composed style puts the mask exactly there, so the data draws under the mask
@@ -571,8 +578,26 @@ export function App() {
       // and the same snapshot owns the gazetteer-backed rows (own source_url): they replace a sidecar row of the same id
       // that has none (boem_wind_planning), so an old link's slug draws the gazetteer tiles (mergeRegistry)
       .then((j: SpatialLayers) => setSpatialLayers(mergeRegistry(j, spatialFallback as unknown as SpatialLayers)))
-      .catch(() => console.log("spatial_layers.json: not in this release — using the bundled registry"));
+      .catch(() => console.log("spatial_layers.json: not in this release — using the bundled registry"))
+      .finally(() => setRegistryOf(version));
   }, [version]);
+  // D63: once the release's registry is in, a `layers=` slug it lacks is looked up in the Ocean Metrics gazetteer (its
+  // layers.json, read once per page and only for such a slug); a vector row there draws from its own PMTiles, and what
+  // still cannot be drawn (a derived layer, an unknown slug) is said in one note instead of drawing nothing in silence
+  const missing = useMemo(() => (registryOf && registryOf === version ? missingSlugs(sel.layers, spatialLayers.layers) : []),
+    [registryOf, version, sel.layers, spatialLayers]);
+  const missingKey = missing.join(",");
+  useEffect(() => {
+    if (!missing.length) { setNotDrawn((p) => (p.length ? [] : p)); return; }
+    let live = true;
+    loadGazetteer().then((m) => {
+      if (!live) return;
+      const { defs, notDrawn: nd } = gazetteerLookup(m, missing);
+      if (defs.length) setGazDefs((g) => [...g, ...defs.filter((d) => !g.some((x) => x.id === d.id))]);
+      setNotDrawn((p) => (JSON.stringify(p) === JSON.stringify(nd) ? p : nd));
+    });
+    return () => { live = false; };
+  }, [missingKey]);
   // the hexagon size IN FORCE (state.ts effectiveRes): the chosen `sel.res`, held to the finest size the plotted data
   // supports (LONG_SAMPLE_DS). Derived, never written to `sel`: the link keeps the choice. Read only once the pick's own
   // rows are in; `hexRes` is what the map, the queries, the labels and the downloads use
@@ -2907,7 +2932,8 @@ export function App() {
   </>;
   // D28 reshaped: the Sections lens (env) as a deck-only curtain scene — desktop only, the phone keeps 2-D
   const view3dOn = !phytoOn && sel.view3d && displayLens === "section" && sel.realm === "env" && !phone;
-  const layersBody = <LayersCard sel={sel} setSel={setSel} theme={theme} defs={spatialLayers.layers} view3d={view3dOn} rampHint={rampHint} effort={{ avail: hasTrack(catalog), ...effortSum }} />;
+  const layersBody = <LayersCard sel={sel} setSel={setSel} theme={theme} defs={spatialLayers.layers} view3d={view3dOn} rampHint={rampHint} effort={{ avail: hasTrack(catalog), ...effortSum }}
+    whyNot={Object.fromEntries(notDrawn.map((x) => [x.slug, x.why]))} />;
   const seaFloorOn = bathyOn(bathyFromSel(sel));
   const visibleBoundaries = layersEff.map((st) => ({ st, d: spatialLayers.layers.find((d) => d.id === st.id) })).filter((x): x is { st: (typeof x)["st"]; d: SpatialLayerDef } => !!x.d);
   // the legend lists the boundaries drawn, not the reference kinds (labels, a raster): a name layer in the legend is overkill (Ben, 2026-09-09)
@@ -3129,6 +3155,14 @@ export function App() {
     if (status === "ready" || busy || /^error|failed|blank/.test(status)) return;
     const t = setTimeout(() => setStatus("ready"), 5000); return () => clearTimeout(t);
   }, [status, busy]);
+  // D63: what a link asked for and the map does not draw is said once, as a transient note, when nothing is loading and no
+  // dialog is up (a load would overwrite it, the welcome would hide it); the Layers card's row keeps the reason
+  const notDrawnText = notDrawnNote(notDrawn);
+  const notDrawnShown = useRef("");
+  useEffect(() => {
+    if (!notDrawnText || notDrawnShown.current === notDrawnText || busy || modal || (status !== "ready" && status !== "grid (static)")) return;
+    notDrawnShown.current = notDrawnText; setStatus(notDrawnText);
+  }, [notDrawnText, busy, modal, status]);
   const switching = !!sliceKey && !sliceCurrent;
   const statusToast = (status !== "ready" && status !== "grid (static)") || switching ? <div className={`status-toast${busy || switching ? " busy" : ""}${isErrStatus(status) ? " err" : ""}`} title={isErrStatus(status) ? status : undefined} role="status" aria-live="polite" style={lean && !phone ? { left: `calc(${freeLeft}px + (100% - ${freeLeft}px) / 2)`, bottom: yearsOpen ? yearsH + 34 : 24 } : undefined}>{(busy || switching) && <span className="spin" />}{switching && status === "ready" ? "Loading data…" : plainStatus(status)}</div> : null;
   const sentenceBand = () => { const left = selectOpen ? 340 : 48; const right = Math.max(displayLens === "section" && sel.realm === "env" ? 200 : 160, rightBand + (stationUp ? 350 : 0) + (cardOpen.timing && !minCards.timing ? 430 : cardOpen.layers && !minCards.layers ? 280 : 0));

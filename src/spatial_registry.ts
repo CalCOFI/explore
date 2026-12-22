@@ -37,8 +37,13 @@ export function mergeRegistry(sidecar: SpatialLayers, bundled: SpatialLayers): S
 }
 
 /** retired slugs that live on in links: `noaa_aoa_socal` (the gazetteer AOA row added in explore#16) merged into
- *  `noaa_aquaculture_aoas` (2026-10-14: one row, drawn from the gazetteer, region names CN1-A … N2-E unchanged) */
-export const SLUG_ALIAS: Record<string, string> = { noaa_aoa_socal: "noaa_aquaculture_aoas" };
+ *  `noaa_aquaculture_aoas` (2026-10-14: one row, drawn from the gazetteer, region names CN1-A … N2-E unchanged).
+ *  And the gazetteer's own slug for a layer this registry draws from the same archive under an older id (D63: the places
+ *  site links `?layers=<gazetteer slug>`): `noaa_sanctuaries` is `noaa_onms_sanctuaries` and `boem_wind_leases` is
+ *  `boem_wind_planning`, so such a link gets the release's row, with its region statistics, and existing links keep
+ *  their slug. Should a release rename those rows to the gazetteer slugs, these two entries flip or go. */
+export const SLUG_ALIAS: Record<string, string> = {
+  noaa_aoa_socal: "noaa_aquaculture_aoas", noaa_sanctuaries: "noaa_onms_sanctuaries", boem_wind_leases: "boem_wind_planning" };
 export const aliasSlug = (slug: string): string => SLUG_ALIAS[slug] ?? slug;
 
 /** a `layers=` list with retired slugs renamed to their successor; a successor already in the list keeps its own
@@ -120,9 +125,11 @@ export const regionStatusMap = (d: Pick<SpatialLayerDef, "region_status"> | unde
 export const isAreaCandidate = (d: SpatialLayerDef): boolean => d.role !== "reference" && d.geom !== "raster" && d.geom !== "label";
 
 /** why a listed layer cannot be picked: null when it can (the release intersected it with its samples — membership
- *  wins over the registry's geometry); points and lines enclose nothing; otherwise the release did not intersect it */
-export function areaLayerReason(d: Pick<SpatialLayerDef, "geom">, inSampleIndex: boolean): string | null {
+ *  wins over the registry's geometry); a gazetteer layer a link drew on demand (D63) is on the map only; points and
+ *  lines enclose nothing; otherwise the release did not intersect it */
+export function areaLayerReason(d: Pick<SpatialLayerDef, "geom" | "on_demand">, inSampleIndex: boolean): string | null {
   if (inSampleIndex) return null;
+  if (d.on_demand) return "map only: region statistics cover this release's own layers";
   if (d.geom === "point") return "points: no area";
   if (d.geom === "line") return "lines: no area";
   return "not in this release's sample index";
