@@ -49,3 +49,8 @@ describe("the agreement leaves with the data", () => {
     expect(citationText(edna)).not.toContain("agreement");
   });
 });
+
+it("an access date reads as a date however DuckDB hands it over (it was printed as 1797724800)", async () => {
+  const { day } = await import("../src/cite");
+  for (const v of [1797724800000, 1797724800000n, new Date(1797724800000), "2026-12-20", "2026-12-20T00:00:00Z"]) expect(day(v)).toBe("2026-12-20");
+});
