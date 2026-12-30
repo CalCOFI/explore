@@ -1774,6 +1774,9 @@ body.driver-active .sum-row:has(.sp-list) { padding-bottom: 116px; }
 .dl-zip:hover:not(:disabled) { filter: brightness(1.1); } .dl-zip:disabled { opacity: .55; cursor: default; }
 .dl-zip:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .lean-steps .dl-zip { border-radius: 0 9px 9px 0; }
+.dl-tif { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 6px; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 9px; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
+.dl-tif:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); } .dl-tif:disabled { opacity: .55; cursor: default; }
+.dl-tif:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .dl-links { align-items: baseline; }
 .dl-foot .dl-links + .dl-links { margin-top: -4px; }
 

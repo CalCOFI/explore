@@ -253,7 +253,8 @@ export interface QueryLink { href: string; title: string }
 export function QueryLinkRow(p: { query: QueryLink }) {
   return <a className="dl-query" href={p.query.href} title={p.query.title} data-query-link><Icon name="ui-data" size="0.95rem" /><span>Build a table across datasets</span><b>Query Builder<Icon name="ui-right" size="0.8rem" /></b></a>;
 }
-export function DownloadBar(p: { count: ReactNode; countInfo?: string; sub?: ReactNode; busy: string | null; disabled: boolean; onCsv: () => void; onZip: () => void; onCopy: (k: "sql" | "r" | "py") => void; onCite: () => void; onLink: () => void; onReset?: () => void; onPreview?: () => void; previewOn?: boolean; more?: DownloadMore; query?: QueryLink | null; code?: boolean; tips?: { csv: string; zip: string } }) {
+export const TIF_TIP = "the contoured surface as a raster: a Cloud Optimized GeoTIFF of the computed values and, for kriging and splines, their error, in Web Mercator. It is not clipped at the coast";
+export function DownloadBar(p: { onTif?: () => void; tifReady?: boolean; count: ReactNode; countInfo?: string; sub?: ReactNode; busy: string | null; disabled: boolean; onCsv: () => void; onZip: () => void; onCopy: (k: "sql" | "r" | "py") => void; onCite: () => void; onLink: () => void; onReset?: () => void; onPreview?: () => void; previewOn?: boolean; more?: DownloadMore; query?: QueryLink | null; code?: boolean; tips?: { csv: string; zip: string } }) {
   const m = p.more;
   const moreItems: MenuItem[] = [
     ...(m ? [
@@ -280,6 +281,7 @@ export function DownloadBar(p: { count: ReactNode; countInfo?: string; sub?: Rea
           <Icon name="ui-download" />{p.busy ?? "Download CSV"}</button>
         <button type="button" className="dl-zip" disabled={p.disabled || !!p.busy} onClick={p.onZip} title={p.tips?.zip ?? "everything as a package: the data, the numbers shown, the citation, and the exact SQL, R and Python"}><Icon name="ui-download" size="0.9rem" />Zip</button>
       </div>
+      {p.onTif && <button type="button" className="dl-tif" data-tif disabled={p.disabled || !p.tifReady || !!p.busy} onClick={p.onTif} title={TIF_TIP}><Icon name="ui-download" size="0.95rem" />Surface as GeoTIFF</button>}
       <div className="dl-tools">
         <button type="button" className="dl-tool" onClick={p.onCite} title="the sources and citations for this view"><Icon name="ui-cite" size="0.95rem" />How to cite</button>
         <button type="button" className="dl-tool" onClick={p.onLink} title="copy a link that reopens this exact view"><Icon name="ui-link" size="0.95rem" />Copy link</button>

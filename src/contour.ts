@@ -34,6 +34,17 @@ export function computeSurface(pts: { lon: number; lat: number; z: number }[], m
     ensureWorker().postMessage(req);
   });
 }
+/** the surface with its error: the one on the map when it carries both (or the method has none), else the same fit again with
+ *  the error asked for. The map asks for the error only when it draws it; a file should hold it either way */
+export async function withError(s: Surface, pts: { lon: number; lat: number; z: number }[]): Promise<Surface> {
+  if (s.se || s.method === "idw") return s;
+  return new Promise((resolve, reject) => {
+    let full: Surface | null = null, se: Float32Array | null | undefined;
+    const done = () => { if (full && se !== undefined) resolve({ ...s, se }); };
+    computeSurface(pts, s.method, { wantSe: true, nmax: s.fit.nmax, cellDeg: s.grid.cellDeg, onSe: (e) => { se = e; done(); } })
+      .then((f) => { full = f; if (f.se) se = f.se; done(); }, reject);
+  });
+}
 /** land, clipped from the surface (Ben, 2026-09-07; D42): Natural Earth 10 m land polygons (public/land.geojson, the
  *  countries unioned and clipped to 170–95° W × 5–55° N, ~270 KB) rasterised onto the grid's own Mercator-regular
  *  cells with a canvas — complete coverage (the GEBCO terrain tiles stop at the CalCOFI crop, which left Arizona and

@@ -17,6 +17,7 @@ export interface NameParts {
   datasets?: string[] | null; pool?: boolean; dsShort?: (dk: string) => string; nDatasets?: number;
   lens: string; res?: number; layer?: string | null; cruise?: string | null; line?: number;
   var2?: string | null;
+  fit?: string | null;             // the contour raster's method and field ("ok", "tps-median"), so two surfaces of one selection keep two names
   release: string; date?: string;  // yyyymmdd
 }
 const SEASON = ["winter", "spring", "summer", "fall"];
@@ -66,7 +67,7 @@ export function subsetName(p: NameParts, ext: string): string {
   else if (p.datasets?.length === 1 && (p.nDatasets ?? 2) > 1) out.push(slug(p.dsShort?.(p.datasets[0]) ?? p.datasets[0], 24));
   const view = p.lens === "hex" ? `hex${p.res ?? ""}` : p.lens === "region" && p.layer ? `by-${slug(p.layer, 30)}`
     : p.lens === "cruise" ? (p.cruise ? `cruise-${slug(p.cruise)}` : "cruise") : p.lens === "section" ? `section-line${p.line}${p.realm === "env" && p.cruise ? `-${slug(p.cruise)}` : ""}` : p.lens;
-  out.push(view);
+  out.push(p.fit ? `${view}-${slug(p.fit)}` : view);
   if (p.var2) out.push(`with-${slug(p.var2, 24)}`);
   out.push(p.release);
   if (p.date) out.push(p.date);

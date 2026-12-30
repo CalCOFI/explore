@@ -130,3 +130,17 @@ describe("Copy code with the depth × time anomaly card open (explore#28)", () =
     expect(bundled).toContain('run("05_anom_slice.sql")'); expect(bundled).toContain('anom_depth_time <- run("06_anom_depth_time.sql")');
   });
 });
+
+describe("the Contours lens's R and Python", () => {
+  const sqls: [string, string][] = [["01_slice.sql", "CREATE TABLE slice AS SELECT 1"], ["02_station.sql", "SELECT 1"], ["04_years.sql", "SELECT 1"]];
+  it("fits the zip's own points with the method, cell and neighbours the map used (it always said kriging, on the wrong columns)", () => {
+    const fit = { method: "tps", cellDeg: 0.06, nmax: 0 };
+    const r = R.rBody("v1", "contour", sqls, false, false, fit), py = R.pyBody("v1", "contour", sqls, false, false, fit);
+    expect(r).toContain('\npts  <- read.csv("data/summary/contour_points.csv")\nsrf  <- calcofi4r::cc_interpolate(pts, method = "tps", cell_deg = 0.06, nmax = 0)');
+    expect(py).toContain('\nsrf = cc.interpolate(pd.read_csv("data/summary/contour_points.csv"), method = "tps", cell_deg = 0.06, nmax = 0)');
+  });
+  it("is a comment where the points are not at hand: copied code", () => {
+    expect(R.rBody("v1", "contour", sqls, true)).toContain('# srf  <- calcofi4r::cc_interpolate(pts');
+    expect(R.rBody("v1", "station", sqls, false)).not.toContain("cc_interpolate");
+  });
+});
