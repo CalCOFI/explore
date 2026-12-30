@@ -42,6 +42,8 @@ export const LICENSE_URL: Record<string, string> = {
   "CC-BY-SA-4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
   "US-PD": "https://www.usa.gov/government-works",
 };
+/** a DATE as YYYY-MM-DD: DuckDB hands one over as milliseconds, a Date or text ("Accessed: 1797724800" was the first cut to ten digits) */
+export const day = (v: unknown): string => (typeof v === "number" || typeof v === "bigint" || v instanceof Date ? new Date(v instanceof Date ? v : Number(v)).toISOString() : String(v)).slice(0, 10);
 const s = (v: any): string => (v == null ? "" : String(v).trim());
 export const licenseLabel = (d: Row) => { const l = s(d.license); return l ? LICENSE_LABEL[l] ?? l : ""; };
 /** a provider's data sharing agreement, when the dataset's `license_url` points at one (Farallon: the PDF) and not at the licence's own page */
@@ -103,7 +105,7 @@ export function citationText(d: Row): string {
   if (s(d.pi_names)) out.push(`  PIs: ${s(d.pi_names)}`);
   if (s(d.acknowledgement)) out.push(`  Acknowledgement: ${s(d.acknowledgement)}`);
   if (s(d.contact)) out.push(`  Contact: ${s(d.contact)}`);
-  if (s(d.source_accessed)) out.push(`  Accessed: ${String(d.source_accessed).slice(0, 10)}`);
+  if (s(d.source_accessed)) out.push(`  Accessed: ${day(d.source_accessed)}`);
   if (s(d.link_data_source)) out.push(`  Source: ${s(d.link_data_source)}`);
   if (s(d.link_calcofi_org)) out.push(`  CalCOFI: ${s(d.link_calcofi_org)}`);
   out.push(`  Page: ${datasetPageUrl(String(d.dataset_key))}`);
@@ -143,7 +145,7 @@ export function bibtexOf(d: Row): string {
     bibField("howpublished", citationOf(d)) +
     bibField("doi", s(d.doi).replace(/^https?:\/\/doi\.org\//, "")) +
     bibField("url", s(d.link_data_source) || s(d.link_calcofi_org)) +
-    bibField("note", [licenseLabel(d) && `Licence: ${licenseLabel(d)}`, s(d.source_accessed) && `accessed ${String(d.source_accessed).slice(0, 10)}`, `dataset_key: ${d.dataset_key}`].filter(Boolean).join("; ")) +
+    bibField("note", [licenseLabel(d) && `Licence: ${licenseLabel(d)}`, s(d.source_accessed) && `accessed ${day(d.source_accessed)}`, `dataset_key: ${d.dataset_key}`].filter(Boolean).join("; ")) +
     "}";
 }
 

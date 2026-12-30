@@ -34,6 +34,11 @@ describe("subsetName", () => {
     expect(subsetName({ ...base, lens: "cruise", cruise: "2019-07-RL" }, "csv")).toContain("_cruise-2019-07-rl_");
     expect(subsetName({ ...base, realm: "env", what: "Temperature", lens: "section", line: 90, cruise: "2019-07-RL" }, "csv")).toContain("_section-line90-2019-07-rl_");
   });
+  it("two contour surfaces of one selection keep two names", () => {
+    expect(subsetName({ ...base, lens: "contour", fit: "ok" }, "tif")).toContain("_contour-ok_");
+    expect(subsetName({ ...base, lens: "contour", fit: "tps-med" }, "tif")).toMatch(/_contour-tps-med_.*\.tif$/);
+    expect(subsetName({ ...base, lens: "contour" }, "csv")).toContain("_contour_");
+  });
   it("the added variable and the cruises picked in When", () => {
     expect(subsetName({ ...base, var2: "temperature", cruises: ["2019-07-RL"] }, "csv")).toContain("_2019-07-rl_station_with-temperature_");
     expect(subsetName({ ...base, cruises: ["a", "b", "c"] }, "csv")).toContain("_3-cruises_");

@@ -86,7 +86,9 @@ const stem = (f: string) => f.replace(/^\d+_/, "").replace(/\.sql$/, "");
 const stageRuns = (sqls: [string, string][]) => sqls.filter(([f]) => f.startsWith("01b_") || f.startsWith("01c_")).map(([f]) => `\nrun("${f}")`).join("");
 const lensFile = (sqls: [string, string][]) => sqls.find(([f]) => f.startsWith("02_"))![0];
 const CAST_NOTE = "a per-cast variable: one value per cast, from sample_measurement joined to the cast's row in sample_root (root_sample_key = sample_key); the same value joins to `sample` on sample_key";
-export const rBody = (version: string, lens: string, sqls: [string, string][], inline: boolean, cast = false) => `# CalCOFI Explorer · ${lens} · release ${version} — the same SQL the browser ran${cast ? `\n# ${CAST_NOTE}` : ""}
+export interface ContourFit { method: string; cellDeg: number; nmax: number }
+const fitArgs = (f: ContourFit | null | undefined) => (f ? `method = "${f.method}", cell_deg = ${f.cellDeg}, nmax = ${f.nmax}` : `method = "ok"`);
+export const rBody = (version: string, lens: string, sqls: [string, string][], inline: boolean, cast = false, surf?: ContourFit | null) => `# CalCOFI Explorer · ${lens} · release ${version} — the same SQL the browser ran${cast ? `\n# ${CAST_NOTE}` : ""}
 # install.packages("duckdb"); remotes::install_github("calcofi/calcofi4r")
 library(DBI)
 con <- dbConnect(duckdb::duckdb())
@@ -102,10 +104,12 @@ anom_depth_time <- run("06_anom_depth_time.sql")           # the depth × time a
 # the same release through calcofi4r (catalog-resolved URLs):
 # cat <- calcofi4r::cc_catalog("${version}"); calcofi4r::cc_read_parquet_sql(calcofi4r::cc_release_sources(cat, "obs_bio"))
 # the quality predicate and the density expression the release used: calcofi4r::cc_qual_ok_sql(), calcofi4r::cc_density_sql()
-${lens === "contour" ? `# the Contours lens: the same surface the map drew (calcofi4r >= 1.21.0; the point set, method and grain are in selection.json)
-# s <- calcofi4r::cc_interpolate(data.frame(lon = summary$longitude %||% grid$lon, lat = summary$latitude %||% grid$lat, z = summary$mean), method = "ok"); terra::plot(calcofi4r::cc_interpolate_rast(s))
+${lens === "contour" ? `# the Contours lens: the same surface the map drew (calcofi4r >= 1.21.0), from the points in the Zip download
+${surf && !inline ? "" : "# "}pts  <- read.csv("data/summary/contour_points.csv")
+${surf && !inline ? "" : "# "}srf  <- calcofi4r::cc_interpolate(pts, ${fitArgs(surf)})
+${surf && !inline ? "" : "# "}rast <- calcofi4r::cc_interpolate_rast(srf); terra::plot(rast)   # compare: terra::rast("data/summary/contour.tif")
 ` : ""}${inline ? "" : "head(summary)\n"}`;
-export const pyBody = (version: string, lens: string, sqls: [string, string][], inline: boolean, cast = false) => `# CalCOFI Explorer · ${lens} · release ${version} — the same SQL the browser ran${cast ? `\n# ${CAST_NOTE}` : ""}
+export const pyBody = (version: string, lens: string, sqls: [string, string][], inline: boolean, cast = false, surf?: ContourFit | null) => `# CalCOFI Explorer · ${lens} · release ${version} — the same SQL the browser ran${cast ? `\n# ${CAST_NOTE}` : ""}
 # pip install duckdb calcofi4py
 import re, duckdb
 con = duckdb.connect()
@@ -122,8 +126,9 @@ run("05_anom_slice.sql")                                    # slice_anom: every 
 anom_depth_time = run("06_anom_depth_time.sql")             # the depth × time anomaly card: cruise season × 10 m bin` : ""}`}
 # the same release through calcofi4py: import calcofi4py as cc; cat = cc.cc_catalog("${version}"); cc.read_parquet_sql(cc.release_sources(cat, "obs_bio"))
 # quality predicate + density expression the release used: cc.qual_ok_sql(), cc.density_sql()
-${lens === "contour" ? `# the Contours lens: the same surface the map drew (calcofi4py >= 0.8.0, pip install "calcofi4py[interp]")
-# s = cc.interpolate(summary.rename(columns={"longitude": "lon", "latitude": "lat", "mean": "z"}), method="ok"); s.values
+${lens === "contour" ? `# the Contours lens: the same surface the map drew (calcofi4py >= 0.8.0, pip install "calcofi4py[interp]"), from the points in the Zip download
+${surf && !inline ? "" : "# "}import calcofi4py as cc, pandas as pd
+${surf && !inline ? "" : "# "}srf = cc.interpolate(pd.read_csv("data/summary/contour_points.csv"), ${fitArgs(surf)})   # srf.values, row 0 = north; compare data/summary/contour.tif
 ` : ""}${inline ? "" : "print(summary.head())\n"}`;
 /** "Copy as…": the whole reproduction as one pasteable text */
 export function copyAs(kind: "sql" | "r" | "py", ctx: Pick<ReproCtx, "sel" | "catalog" | "params" | "lensParams" | "lensTemplate" | "version" | "grain" | "rootHex7" | "cruiseMedian" | "bioNet" | "depthTime" | "stages" | "presence">): string {

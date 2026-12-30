@@ -19,6 +19,7 @@ export interface BundleCtx extends ReproCtx {
   colPick?: ColumnPick;
   summary: Row[]; summaryKey: string; grid: { grid_key: string; line: number; station: number; home: [number, number] }[];
   regionFeatures: any[]; datasets: Row[]; unit: string; envFile: string | null; bioSrcName: string; hexRes: number;
+  contour?: { tif: Uint8Array<ArrayBuffer>; pts: { lon: number; lat: number; z: number }[]; method: string; cellDeg: number; nmax: number } | null; // the Contours lens's surface and the points it was fitted to
   regionCols?: RegionCols | null;
   var2Cols?: Var2Cols | null;
   onStatus?: (s: string) => void;
@@ -143,6 +144,7 @@ export async function buildBundle(ctx: BundleCtx): Promise<{ blob: Blob; name: s
   // 3. the summary as shown, plus geometry for map grains
   say("summary…");
   zip.file(`data/summary/${sel.lens}.csv`, csv(ctx.summary));
+  if (ctx.contour) { zip.file("data/summary/contour.tif", ctx.contour.tif); zip.file("data/summary/contour_points.csv", csv(ctx.contour.pts)); }
   if (sel.lens === "station" || (sel.lens === "contour" && !("latitude" in (ctx.summary[0] ?? {})))) {
     const cells = new Map(ctx.grid.map((c) => [c.grid_key, c]));
     zip.file(`data/summary/${sel.lens}.geojson`, JSON.stringify({ type: "FeatureCollection", features: ctx.summary.map((r) => ({ type: "Feature", properties: r, geometry: { type: "Point", coordinates: cells.get(r.grid_key)?.home ?? null } })) }));
@@ -178,15 +180,15 @@ export async function buildBundle(ctx: BundleCtx): Promise<{ blob: Blob; name: s
     ...(obs.left.length ? [`columns left out of data/observations (empty here, or unticked in the Data preview): ${obs.left.join(", ")}`] : []),
     `observation rows: ${nObs.toLocaleString()}${nFilled ? ` (+ ${nFilled.toLocaleString()} zero-filled tows, obs_id NULL)` : ""}${nObs + nFilled > 300000 ? " (CSV omitted above 300,000 rows; parquet included)" : ""}`,
   ];
-  zip.file("README.md", `# CalCOFI Explorer bundle · ${sel.lens} · ${version}\n\nGenerated ${new Date().toISOString()} from\n\n    ${url}\n\n${filt.map((f) => `- ${f}`).join("\n")}\n\n## Layout\n\n- \`data/summary/\` — the lens table as shown (CSV, + GeoJSON for map grains)\n- \`data/observations/\` — the filtered observation rows behind it, and \`column_dictionary.csv\` (what every column means) (parquet${nObs + nFilled <= 300000 ? " + CSV" : ""}); its columns include dataset_key, life_stage, effort_class, the density columns, measurement_qual and depth_min_m/max_m where they hold something and are ticked; a row with obs_id NULL is a zero-filled absence — a sample a positive-only dataset took without recording the taxon (see query/01_slice.sql)\n- \`data/reference/\` — dataset (with citations), measurement_type and taxon rows used\n- \`query/\` — the exact SQL the browser ran, table tokens resolved to the release's canonical object URLs (content-addressed: this query runs unchanged in ten years); \`selection.json\` is the URL, verbatim\n- \`reproduce.R\` / \`reproduce.py\` — the same SQL in R (calcofi4r) and Python (calcofi4py)\n- \`CITATION.md\` — per dataset in the selection\n\nThe density columns follow plan D8: \`density_per_10m2\` (areal, depth-integrated) and \`density_per_1000m3\` (volumetric) are derived once in the release from each sample's own effort and are never converted into each other; \`effort_class\` says what a row can be standardized to.\n`);
+  zip.file("README.md", `# CalCOFI Explorer bundle · ${sel.lens} · ${version}\n\nGenerated ${new Date().toISOString()} from\n\n    ${url}\n\n${filt.map((f) => `- ${f}`).join("\n")}\n\n## Layout\n\n- \`data/summary/\` — the lens table as shown (CSV, + GeoJSON for map grains)\n${ctx.contour ? `- \`data/summary/contour.tif\` — the interpolated surface as computed (Cloud Optimized GeoTIFF, EPSG:3857; bands value and, for kriging and splines, se; not clipped at the coast), and \`contour_points.csv\`, the points it was fitted to\n` : ""}- \`data/observations/\` — the filtered observation rows behind it, and \`column_dictionary.csv\` (what every column means) (parquet${nObs + nFilled <= 300000 ? " + CSV" : ""}); its columns include dataset_key, life_stage, effort_class, the density columns, measurement_qual and depth_min_m/max_m where they hold something and are ticked; a row with obs_id NULL is a zero-filled absence — a sample a positive-only dataset took without recording the taxon (see query/01_slice.sql)\n- \`data/reference/\` — dataset (with citations), measurement_type and taxon rows used\n- \`query/\` — the exact SQL the browser ran, table tokens resolved to the release's canonical object URLs (content-addressed: this query runs unchanged in ten years); \`selection.json\` is the URL, verbatim\n- \`reproduce.R\` / \`reproduce.py\` — the same SQL in R (calcofi4r) and Python (calcofi4py)\n- \`CITATION.md\` — per dataset in the selection\n\nThe density columns follow plan D8: \`density_per_10m2\` (areal, depth-integrated) and \`density_per_1000m3\` (volumetric) are derived once in the release from each sample's own effort and are never converted into each other; \`effort_class\` says what a row can be standardized to.\n`);
   // 6. reproduce.R / reproduce.py: run the same SQL files in order against the same URLs
-  zip.file("reproduce.R", rBody(version, sel.lens, sqls, false, cast));
-  zip.file("reproduce.py", pyBody(version, sel.lens, sqls, false, cast));
+  zip.file("reproduce.R", rBody(version, sel.lens, sqls, false, cast, ctx.contour));
+  zip.file("reproduce.py", pyBody(version, sel.lens, sqls, false, cast, ctx.contour));
   // the notebooks: the same cells, so the number in the notebook is the number on the screen
-  zip.file("reproduce.qmd", `---\ntitle: "CalCOFI Explorer · ${sel.lens} · ${version}"\nformat: html\n---\n\nSelection: ${url}\n\n\`\`\`{r}\n${rBody(version, sel.lens, sqls, false, cast).replace(/^# .*\n/, "")}head(summary)\n\`\`\`\n\n\`\`\`{r}\nplot(years$year, years$mean, type = "b", xlab = "year", ylab = "${ctx.unit}")\n\`\`\`\n`);
+  zip.file("reproduce.qmd", `---\ntitle: "CalCOFI Explorer · ${sel.lens} · ${version}"\nformat: html\n---\n\nSelection: ${url}\n\n\`\`\`{r}\n${rBody(version, sel.lens, sqls, false, cast, ctx.contour).replace(/^# .*\n/, "")}head(summary)\n\`\`\`\n\n\`\`\`{r}\nplot(years$year, years$mean, type = "b", xlab = "year", ylab = "${ctx.unit}")\n\`\`\`\n`);
   zip.file("reproduce.ipynb", JSON.stringify({ cells: [
     { cell_type: "markdown", metadata: {}, source: [`# CalCOFI Explorer · ${sel.lens} · ${version}\n`, `Selection: ${url}\n`] },
-    { cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: pyBody(version, sel.lens, sqls, false, cast).split("\n").map((l) => l + "\n") },
+    { cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: pyBody(version, sel.lens, sqls, false, cast, ctx.contour).split("\n").map((l) => l + "\n") },
     { cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: ["summary.head()\n"] },
   ], metadata: { kernelspec: { name: "python3", display_name: "Python 3", language: "python" } }, nbformat: 4, nbformat_minor: 5 }, null, 1));
   say("zipping…");

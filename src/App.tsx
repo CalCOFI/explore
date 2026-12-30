@@ -12,15 +12,16 @@ import { effortPaths as toEffortPaths, effortSummary, type EffortPath, type Effo
 import { lit, render, CRUISE_MONTH_SQL, areaSrcSql, cruiseSrcSql, cruiseFilterSql, djfSql, type Params } from "./sqltpl";
 import { scaleDomain, fmtSig, FULL_EXTENT, type ScaleDomain } from "./scale";
 import { buildLayers, MapView, quantileDomain, colorScale, type GridCell, type StatRow, type LayerInputs } from "./map";
-import { computeSurface, surfaceImage, isolines, niceLevels, joinSegments, labelPoints, thinLabels, cellToLonLat, cellValue, landMask, MASK_KM, type Surface as SurfaceResult } from "./contour";
+import { computeSurface, surfaceImage, isolines, niceLevels, joinSegments, labelPoints, thinLabels, cellToLonLat, cellValue, landMask, withError, MASK_KM, type Surface as SurfaceResult } from "./contour";
 import { LensPicker } from "./lenspicker";
 import type { MapboxOverlay } from "@deck.gl/mapbox";
 import { drawsAnomaly, lensRamp, rampCss, seriesRamp, FOUND_RAMP } from "./ramps";
 import { DepthStrip, YearStrip, SectionPlot, DepthTimePlot, CruiseSeries, StationCard, MONTH_LOD_YEARS, type DepthRow, type YearRow, type CruiseSeason, type SectionCell, type CruiseRow, type GanttRow, type StripMode } from "./charts";
 import { resolveVersion, fetchCatalog, fetchVersions, sources, sidecarUrl, earlySidecar, type Catalog } from "./release";
+import { encodeGeotiff } from "./geotiff";
 import { buildBundle, buildObservationsCsv, saveBlob, copyAs } from "./bundle";
 import { subsetName } from "./filename";
-import { StatPick, ViewAs, ViewMenu, WhereControl, LineStation, LayerSelect, DownloadBar, DepthPill, WhatPicker, QueryLinkRow, type QueryLink } from "./leanpanel";
+import { StatPick, ViewAs, ViewMenu, WhereControl, LineStation, LayerSelect, DownloadBar, DepthPill, WhatPicker, QueryLinkRow, type QueryLink, TIF_TIP } from "./leanpanel";
 import { sampleWords, sampleKind, sampleNoun, detectionsOnly, detectionCount, detectionRow, foundText } from "./wording";
 import { QUERY_URL } from "./links";
 import { addVarButton, addVarClose, addVarPress, var2Shows } from "./addvar";
@@ -309,7 +310,7 @@ export function App() {
   const [sectionCruises, setSectionCruises] = useState<Row[]>([]);
   const [depthRows, setDepthRows] = useState<DepthRow[]>([]);
   const [yearRows, setYearRows] = useState<YearRow[]>([]);
-  const [surf, setSurf] = useState<SurfaceResult | null>(null); // the contour lens's interpolated surface (contour.worker.ts)
+  const [surf, setSurf] = useState<(SurfaceResult & { pts: { lon: number; lat: number; z: number }[]; gen: number }) | null>(null); // the contour lens's interpolated surface (contour.worker.ts)
   const surfGen = useRef(0);
   const [castRows, setCastRows] = useState<Row[]>([]);          // the site grain: one row per site (contour_cast.sql)
   const [effortPaths, setEffortPaths] = useState<EffortPath[]>([]);    // the Effort layer (`effort=on`): sql/effort_track.sql → src/effort.ts
@@ -1216,7 +1217,7 @@ export function App() {
     if (pts.length < 4) { setSurf(null); return; }
     const t = performance.now();
     computeSurface(pts, sel.interp, { wantSe, nmax: fitGrain === "site" ? CAST_NMAX : 0, cellDeg: fitGrain === "site" ? CAST_CELL : 0.06, onSe: (se, ms) => { if (g === surfGen.current) setSurf((s) => (s ? { ...s, se, seMs: ms } : s)); } })
-      .then((s) => { if (g !== surfGen.current) return; setSurf(s); timing.add(`contour:${sel.interp}:${fitGrain}`, performance.now() - t, `${s.fit.n} points · ${s.fit.nCells} cells · LOO RMSE ${s.fit.loo.toFixed(3)}${s.fit.phases ? " · " + Object.entries(s.fit.phases).map(([k, v]) => `${k} ${v}`).join(" ") : ""}`); })
+      .then((s) => { if (g !== surfGen.current) return; setSurf({ ...s, pts, gen: g }); timing.add(`contour:${sel.interp}:${fitGrain}`, performance.now() - t, `${s.fit.n} points · ${s.fit.nCells} cells · LOO RMSE ${s.fit.loo.toFixed(3)}${s.fit.phases ? " · " + Object.entries(s.fit.phases).map(([k, v]) => `${k} ${v}`).join(" ") : ""}`); })
       .catch((e) => { console.error(e); setStatus(`contour failed: ${e.message}`); });
   }, [sel.lens, lensReady, stationRows, castRows, gridHome, sel.interp, fitGrain, surfaceField, wantSe, stat]);
   // before the slice answers, the station dots carry the coverage cube (root samples, all datasets)
@@ -1904,13 +1905,38 @@ export function App() {
   const regionCols = area?.kind === "region" ? { layer: area.layer, names: area.names, src: q(REG.sample_spatial) }
     : sel.lens === "region" && sel.layer ? { layer: sel.layer, names: null, src: q(REG.sample_spatial) } : null;
   // the downloads' file names say which subset they hold (src/filename.ts): the pick, its stage and units, every filter in force, the view
-  const fileName = (ext: string) => subsetName({
+  const fileName = (ext: string, fit?: string) => subsetName({ fit,
     what: whatSel?.label ?? (sel.realm === "bio" ? sel.taxon : sel.var), realm: sel.realm, stage: multi && sel.stage === ALL_STAGES ? "all stages" : sel.stage, den: sel.den, zeros: sel.zeros,
     years: sel.years, months: sel.months, yearOpen: YEAR_OPEN, q: sel.q, depth: depthAvail ? sel.depth : null, depthDefault: DEFAULTS.depth,
     area: area ? sel.area : null, cruises: sel.cruises, datasets: sel.datasets, nDatasets: dsChoices.length, dsShort: (dk) => DS_PLAIN[dk]?.[0] ?? short(dk),
     lens: sel.lens, res: hexRes, layer: sel.layer, cruise: sel.cruise, line: sel.line, var2: var2Cols ? sel.var2 : null,
     release: version ?? "release", date: new Date().toISOString().slice(0, 10).replace(/-/g, ""),
   }, ext);
+  // the contour lens's surface as a Cloud Optimized GeoTIFF (src/geotiff.ts): the worker's own numbers, whole — the land clip
+  // and the edge fade are the map's — with the error surface beside them whether or not the map is drawing it
+  const surfaceTif = async (): Promise<{ bytes: Uint8Array<ArrayBuffer>; name: string } | null> => {
+    if (sel.lens !== "contour" || !surf || !version) return null;
+    if (surf.gen !== surfGen.current) throw new Error("the surface is still being computed; try again in a moment");
+    const s = await withError(surf, surf.pts), f = s.fit, u = legendUnit === "year" ? "year" : legendUnit ?? unitLabel;
+    const field = sel.surface === "value" || sel.surface === "se" ? stat : sel.surface, how = { ok: "ordinary kriging", tps: "thin-plate spline", idw: "inverse-distance weighting" }[s.method];
+    const what = `${whatSel?.label ?? (sel.realm === "bio" ? sel.taxon : sel.var)}${mapAnomDrawn ? ", difference from normal" : ""}`;
+    return { name: fileName("tif", `${s.method}${field === "mean" ? "" : `-${field}`}`), bytes: await encodeGeotiff(s.grid, [
+      { name: "value", description: `${what}: ${field}, interpolated by ${how}`, unit: u, data: s.values },
+      ...(s.se ? [{ name: "se", description: s.method === "ok" ? "kriging standard deviation of value" : "standard error of value", unit: u, data: s.se }] : []),
+    ], { title: `${what} (${u}), ${how}, CalCOFI release ${version}`, tags: {
+      RELEASE: version, URL: location.href, METHOD: s.method, FIELD: field, POINTS: String(f.n), POINT_GRAIN: f.nmax ? "site" : "station", NEAREST_POINTS: f.nmax ? String(f.nmax) : "all",
+      CELL_DEGREES: String(s.grid.cellDeg), BLANK_BEYOND_KM: String(MASK_KM), LEAVE_ONE_OUT_RMSE: String(f.loo),
+      ...(f.vg ? { VARIOGRAM: `exponential, nugget ${f.vg.nugget}, partial sill ${f.vg.psill}, range ${f.vg.range} km` } : {}), ...(f.edf != null ? { EFFECTIVE_DF: String(f.edf) } : {}),
+      NOTE: "As computed: not clipped at the coast, so cells over land hold values. calcofi4r::cc_interpolate() and calcofi4py.interpolate() reproduce it from the same points.",
+      CITATION: citeText(viewDatasetRows, catalog, version, location.href) } }) };
+  };
+  const downloadTif = async () => {
+    if (bundling) return;
+    setBundling("GeoTIFF…");
+    try { const t = await surfaceTif(); if (!t) throw new Error("no surface to save yet"); saveBlob(new Blob([t.bytes], { type: "image/tiff; application=geotiff; profile=cloud-optimized" }), t.name); setStatus(`saved ${t.name}`); trackEvent("export", { panel: "map", kind: "geotiff" }); }
+    catch (e: any) { console.error(e); setStatus(`GeoTIFF error: ${e.message}`); }
+    setBundling(null);
+  };
   const download = async () => {
     if (!catalog || !version || bundling) return;
     try {
@@ -1919,6 +1945,7 @@ export function App() {
       const summary = sel.lens === "hex" ? hexRows : sel.lens === "region" ? regionRows : sel.lens === "cruise" ? cruiseRows : sel.lens === "section" ? sectionCells : stationRows;
       const { blob, name } = await buildBundle({
         sel: selDrawn, version, catalog, params, lensParams, lensTemplate, grain: varGrain, rootHex7: !!castHex, cruiseMedian: !!cruiseMedian, bioNet, depthTime: dtRepro, stages: stagesClause, presence: both, summary: summary as Row[], summaryKey: sel.lens, grid, regionFeatures: layerFeatures,
+        contour: sel.lens === "contour" && surf ? { tif: (await surfaceTif())!.bytes, pts: surf.pts, method: surf.method, cellDeg: surf.grid.cellDeg, nmax: surf.fit.nmax } : null,
         datasets, regionCols, var2Cols, colPick, unit: unitLabel, envFile: sel.realm === "env" ? envReg(sel.var) : null, bioSrcName: REG.obs_bio, hexRes, onStatus: setBundling, fileName: fileName("zip"),
       });
       (window as any).__lastBundle = { name, bytes: blob.size };
@@ -2570,6 +2597,7 @@ export function App() {
     <button className="pill act" disabled={!sliceKey || !!bundling} onClick={download} title="README · CITATION · summary (+GeoJSON) · observations (parquet/CSV) · the exact SQL against the release's object URLs · reproduce.R / .py">
       <Icon name="ui-download" />{bundling ? `bundle: ${bundling}` : "Download data (zip)"}</button>
     <div className="hint">README · CITATION · the summary and the observations · the exact SQL · reproduce.R / .py</div>
+    {sel.lens === "contour" && <button className="pill act" disabled={!surf || !!bundling} onClick={downloadTif} title={TIF_TIP}><Icon name="ui-download" />Download surface (GeoTIFF)</button>}
     <QueryLinkRow query={queryLink} />
     <Menu label="Copy code" icon="ui-code" title="the SQL this view ran, or R / Python that runs it" items={[
       { label: "SQL", hint: "against the release's object URLs", onSelect: () => copy("sql") },
@@ -2887,6 +2915,7 @@ export function App() {
             return detOnly ? <>{words.count(viewCount.n_found)}<span style={{ fontWeight: 400 }}> with a detection</span></> : <>{w}<span style={{ fontWeight: 400 }}>{rest}</span></>; })()
         : countLabel ?? `${fmtN(inView)} ${countWord}`) : isErrStatus(status) ? plainStatus(status) : ""}
       onPreview={canPreview ? togglePreview : undefined} previewOn={previewOn} busy={bundling} disabled={!sliceKey || areaPending || noStage} onCsv={downloadCsv} onCite={openSources} onLink={() => { copyLink(); trackEvent("share", { kind: "link" }); }}
+      onTif={sel.lens === "contour" ? downloadTif : undefined} tifReady={!!surf}
       onZip={download} onCopy={(k) => copy(k)} query={queryLink}
       more={{ picture: (how) => shareImage(how), numbers: () => saveFigure("map", "csv")(), numbersLabel: `CSV, one row per ${sel.lens === "hex" ? "hexagon" : sel.lens === "region" ? "region" : sel.lens === "cruise" ? "sample on the track" : sel.lens === "section" ? "section cell" : "station"} as the map draws it`,
         cite: (k) => { copyCite(k); trackEvent("share", { kind: k === "bibtex" ? "bibtex" : "cite" }); }, timingOn: advanced && !minCards.timing,
@@ -3003,6 +3032,7 @@ export function App() {
     const items: MenuItem[] = [{ label: "PNG", icon: "ui-image", hint: id === "map" ? "the map and its title, 2×, with the selection and release stamped" : "2×, with the selection and release stamped", onSelect: go("png") }];
     if (id !== "station" && id !== "timing" && id !== "map") items.push({ label: "SVG", icon: "ui-code", hint: "vector, for papers", onSelect: go("svg") });
     items.push({ label: "CSV", icon: "ui-data", hint: id === "timing" ? "the timing marks" : id === "map" ? `the ${sel.lens === "cruise" ? "samples on the track" : `${LENS_SHORT[sel.lens].toLowerCase()} summary`} the map draws (the bundle's, too)` : "this panel's table (the bundle's, too)", onSelect: go("csv") });
+    if (id === "map" && sel.lens === "contour") items.push({ label: "GeoTIFF", icon: "ui-layers", hint: "the surface's values and error, for a GIS, R or Python", onSelect: downloadTif });
     return items;
   };
   const viewStamp = (): Stamp => ({ title: legendTitle, release: rel, url: location.href, datasets: viewDatasetKeys });

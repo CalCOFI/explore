@@ -38,7 +38,7 @@ says what the app does and how to work on it without needing them.
      listed as *still in force*, with *Clear*.
   5. **The depth profile and the summary** (*Each station shows the* mean, median …, and for a species how
      counts are standardized), then the **download bar**, pinned to the panel's bottom: *Download CSV* (the
-     data behind the view, with its sample count), the zip, *How to cite*, *Copy link*, and *More ▾* for a
+     data behind the view, with its sample count), the zip, *Surface as GeoTIFF* on the Contour view, *How to cite*, *Copy link*, and *More ▾* for a
      picture of the view, the map's numbers as CSV, the citation as text or BibTeX, the code and *SQL & timing*.
   On a phone the less common controls fold under *More options*, a disclosure that remembers its state.
 - **Two layouts of the panel: `?ui=lean` (the default) and `?ui=classic`.** The classic layout is the older
@@ -229,6 +229,13 @@ nobody knows) draws nothing and says so in a short note over the map and in its 
   feedback* and *SQL & timing* live there too. Every panel's bar has its own ⬇ (PNG · SVG · CSV), and the
   map's ⬇ in its top-right row exports the map with its title (PNG) or the table the lens draws
   (CSV) — the map is WebGL, so it has no SVG.
+- **The contoured surface downloads as a Cloud Optimized GeoTIFF** (`src/geotiff.ts`, no library): *GeoTIFF* in the
+  map's ⬇, *Surface as GeoTIFF* in the download bar, *Download surface (GeoTIFF)* in the classic Share tab, and `data/summary/contour.tif` in the zip beside
+  `contour_points.csv`, the points it was fitted to. It holds the numbers `contour.worker.ts` returned, as 32-bit floats
+  in EPSG:3857: band `value`, and band `se` for kriging and splines whether or not the map is drawing the error. It is
+  not clipped at the coast or faded at the edge, which are the map's. `calcofi4r::cc_interpolate()` and
+  `calcofi4py.interpolate()` are checked against this file in
+  [`verify_contour-parity.qmd`](https://calcofi.io/workflows/verify_contour-parity.html).
 - **Nothing lingers after a lens change.** Switching from Stations to Hexagons travels the station dots to their
   hexagon centres and fades them out as they arrive (the pooling in one move); every other lens change is a short
   cross-fade in place, so a lens never carries dots it does not explain — Sections keeps only its line's stations,
